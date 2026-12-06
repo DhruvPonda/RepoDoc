@@ -1,67 +1,196 @@
 {% extends 'base.html' %}
 {% load ui %}
-{% block title %}Home{% endblock %}
+{% block title %}{% if user.is_authenticated %}Your drafts{% else %}RepoDoc: AI README Generator for GitHub Repositories &amp; Profiles{% endif %}{% endblock %}
+{% block title_suffix %}{% if user.is_authenticated %} · RepoDoc{% endif %}{% endblock %}
+{% block robots %}{% if user.is_authenticated %}noindex, nofollow{% else %}index, follow{% endif %}{% endblock %}
+{% block canonical %}{{ site_url }}/{% endblock %}
+{% block main_class %}{% if user.is_authenticated %}container{% else %}landing{% endif %}{% endblock %}
+{% block head %}
+{% if not user.is_authenticated %}
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@graph": [
+    {
+      "@type": "SoftwareApplication",
+      "name": "RepoDoc",
+      "url": "{{ site_url }}/",
+      "applicationCategory": "DeveloperApplication",
+      "operatingSystem": "Web",
+      "description": "AI README generator for GitHub repositories and GitHub profile READMEs. Reads the code, asks for missing details, and writes a README you can compare as rendered output, Markdown or a diff.",
+      "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}
+    },
+    {
+      "@type": "FAQPage",
+      "mainEntity": [
+        {% for q, a in faq %}{"@type": "Question", "name": "{{ q|escapejs }}", "acceptedAnswer": {"@type": "Answer", "text": "{{ a|striptags|escapejs }}"}}{% if not forloop.last %},{% endif %}
+        {% endfor %}
+      ]
+    }
+  ]
+}
+</script>
+{% endif %}
+{% endblock %}
+
 {% block content %}
-<section class="hero">
-  <h1>Write a great README for any repository</h1>
-  <p class="lead">RepoDoc fetches a GitHub repository, reads its code, asks you for anything it can't work out,
-    and writes a README in the style you pick. Compare every version as rendered output, as code, or as a diff.</p>
-  <form method="post" class="hero-search" data-loading="Fetching from GitHub…">
-    {% csrf_token %}
-    <input name="q" placeholder="username  ·  owner/repo  ·  https://github.com/owner/repo" required autofocus>
-    <button class="btn btn-primary btn-lg">Fetch</button>
-  </form>
-  <p class="muted small">Enter a username to browse their public repositories, or a repository to open it directly.</p>
-  {% if not user.is_authenticated %}
-  <div class="hero-cta">
-    <a class="btn btn-primary btn-lg" href="{% url 'signup' %}">Sign up for free</a>
-    <a class="btn btn-lg" href="{% url 'login' %}">Sign in</a>
+{% if user.is_authenticated %}
+{# ------------------------------- Dashboard ------------------------------- #}
+<section class="dash-head">
+  <div>
+    <h1>Welcome back, {{ user.username }}</h1>
+    <p class="muted">Open a repository to write its README, or a <code>username/username</code> repository for your profile README.</p>
+  </div>
+  {% if ai_actions_left is not None %}
+  <div class="quota" title="AI actions reset every hour">
+    <span class="quota-num">{{ ai_actions_left }}</span><span class="muted small">of {{ ai_actions_per_hour }} AI actions left this hour</span>
   </div>
   {% endif %}
 </section>
 
-<div class="feature-grid">
-  <div class="feature">{% icon 'repo' 24 %}<h3>Fetch</h3><p>Repositories, the current README, the file tree and key files.</p></div>
-  <div class="feature">{% icon 'sparkle' 24 %}<h3>Analyze</h3><p>The AI works out what the project is and how it runs.</p></div>
-  <div class="feature">{% icon 'question' 24 %}<h3>Ask</h3><p>Anything missing (demo URL, license, audience) is asked, not guessed.</p></div>
-  <div class="feature">{% icon 'diff' 24 %}<h3>Write &amp; compare</h3><p>Pick a template, request changes, and diff every version.</p></div>
-</div>
+<form method="post" class="search-hero" role="search" data-loading="Fetching from GitHub…" id="fetch">
+  {% csrf_token %}
+  <label for="q" class="sr-only">GitHub username, owner/repo or URL</label>
+  {% icon 'search' 18 %}
+  <input id="q" name="q" placeholder="username  ·  owner/repo  ·  https://github.com/owner/repo" required autofocus autocomplete="off">
+  <button type="submit" class="btn btn-primary">Fetch</button>
+</form>
+<p class="muted small search-hint">A username lists their public repositories. A repository opens it directly.</p>
 
-<h2 class="section-heading">README templates for projects</h2>
-<div class="template-grid">
-  {% for key, t in templates.items %}
-  <div class="template-card"><div class="t-icon">{{ t.icon }}</div><h4>{{ t.name }}</h4><p>{{ t.tagline }}</p></div>
-  {% endfor %}
-</div>
-
-<h2 class="section-heading">Templates for your GitHub profile README</h2>
-<p class="muted" style="margin-top:-4px">Open the repository named after your username (e.g. <code>you/you</code>) and RepoDoc writes about <b>you</b>: bio, skills, featured projects and stats.</p>
-<div class="template-grid">
-  {% for key, t in profile_templates.items %}
-  <div class="template-card"><div class="t-icon">{{ t.icon }}</div><h4>{{ t.name }}</h4><p>{{ t.tagline }}</p></div>
-  {% endfor %}
-</div>
-
-{% if recent_drafts or recent_repos %}
-<div class="two-col" style="margin-top:32px">
-  <div class="Box">
-    <div class="Box-header"><h3 class="Box-title">{% icon 'history' %} Your drafts</h3></div>
+<div class="dash-grid">
+  <section class="Box" aria-labelledby="drafts-h">
+    <div class="Box-header"><h2 class="Box-title" id="drafts-h">{% icon 'history' %} Your drafts</h2></div>
     {% for d in recent_drafts %}
       <a class="Box-row" href="{% url 'draft_detail' d.pk %}">
-        <span>{% icon 'file' %} <b>{{ d.repo.full_name }}</b> <span class="Label">{{ d.template }}</span></span>
-        <span class="muted small">{{ d.created_at|timesince }} ago</span>
+        <span class="row-main">{% icon 'file' %} <b>{{ d.repo.full_name }}</b> <span class="Label">{{ d.template }}</span>
+          {% if d.status == 'questions' %}<span class="Label Label--attention">needs answers</span>{% endif %}</span>
+        <span class="muted small nowrap">{{ d.created_at|timesince }} ago</span>
       </a>
-    {% empty %}<div class="blankslate">No drafts yet.</div>{% endfor %}
-  </div>
-  <div class="Box">
-    <div class="Box-header"><h3 class="Box-title">{% icon 'repo' %} Your repositories</h3></div>
+    {% empty %}
+      <div class="blankslate">{% icon 'file' 32 %}<h3>No drafts yet</h3>
+        <p>Search for a repository above. Try <code>your-username/your-username</code> for your profile README.</p></div>
+    {% endfor %}
+  </section>
+  <section class="Box" aria-labelledby="repos-h">
+    <div class="Box-header"><h2 class="Box-title" id="repos-h">{% icon 'repo' %} Your repositories</h2></div>
     {% for r in recent_repos %}
       <a class="Box-row" href="{% url 'repo_detail' r.owner r.name %}">
-        <span><b>{{ r.full_name }}</b></span>
+        <span class="row-main"><b>{{ r.full_name }}</b></span>
         <span class="repo-meta">{% if r.language %}<span>{% lang_dot r.language %} {{ r.language }}</span>{% endif %}<span>{% icon 'star' %} {{ r.stars }}</span></span>
       </a>
+    {% empty %}
+      <div class="blankslate"><p>Repositories you write READMEs for show up here.</p></div>
+    {% endfor %}
+  </section>
+</div>
+
+<h2 class="section-heading" id="templates">Templates</h2>
+<div class="template-grid">
+  {% for key, t in templates.items %}<div class="template-card"><div class="t-icon" aria-hidden="true">{{ t.icon }}</div><h3>{{ t.name }}</h3><p>{{ t.tagline }}</p></div>{% endfor %}
+  {% for key, t in profile_templates.items %}<div class="template-card"><div class="t-icon" aria-hidden="true">{{ t.icon }}</div><h3>{{ t.name }} <span class="Label">profile</span></h3><p>{{ t.tagline }}</p></div>{% endfor %}
+</div>
+
+{% else %}
+{# ------------------------------- Landing ------------------------------- #}
+<section class="hero">
+  <div class="hero-copy">
+    <p class="eyebrow">{% icon 'sparkle' %} AI README generator for GitHub</p>
+    <h1>Write a great README for any GitHub repository</h1>
+    <p class="lead">RepoDoc reads your code, asks for anything it can't find, and writes a clear, professional
+      <code>README.md</code> in the style you choose. It also writes <strong>GitHub profile READMEs</strong>.
+      Compare every version as rendered output, raw Markdown or a line-by-line diff.</p>
+    <div class="hero-cta">
+      <a class="btn btn-primary btn-lg" href="{% url 'signup' %}">Get started free</a>
+      <a class="btn btn-lg" href="#how-it-works">See how it works</a>
+    </div>
+    <ul class="hero-points" aria-label="Highlights">
+      <li>{% icon 'check' %} Works with any public repository</li>
+      <li>{% icon 'check' %} No install, no Git access</li>
+      <li>{% icon 'check' %} Download a ready README.md</li>
+    </ul>
+  </div>
+
+  <div class="hero-visual" aria-hidden="true">
+    <div class="mock">
+      <div class="mock-bar"><i></i><i></i><i></i><span>octo-app · README.md</span></div>
+      <div class="mock-tabs"><span>{% icon 'eye' %} Output</span><span>{% icon 'code' %} Code</span><span class="on">{% icon 'diff' %} Changes <b class="stat-add">+42</b> <b class="stat-del">−7</b></span></div>
+      <div class="mock-diff">
+        <div class="l del"><em>1</em>- # octo-app</div><div class="r add"><em>1</em>+ # 🐙 Octo App</div>
+        <div class="l del"><em>2</em>- TODO: write docs</div><div class="r add"><em>2</em>+ A fast CLI that syncs your dotfiles.</div>
+        <div class="l"><em></em></div><div class="r add"><em>3</em>+</div>
+        <div class="l"><em></em></div><div class="r add"><em>4</em>+ ## ⚡ Quickstart</div>
+        <div class="l"><em></em></div><div class="r add"><em>5</em>+ <code>pip install octo-app</code></div>
+        <div class="l"><em>3</em>  ## License</div><div class="r"><em>6</em>  ## License</div>
+      </div>
+      <div class="mock-q">{% icon 'question' %} <span><b>Quick question:</b> is there a live demo URL?</span></div>
+    </div>
+  </div>
+</section>
+
+<section class="band" id="features" aria-labelledby="features-h">
+  <h2 id="features-h" class="band-title">Everything a good README needs, written for you</h2>
+  <p class="band-lead">Stop staring at an empty <code>README.md</code>. RepoDoc turns your source code into documentation people actually read.</p>
+  <div class="feature-grid">
+    <article class="feature">{% icon 'code' 24 %}<h3>Reads your actual code</h3><p>Manifests, entry points and the file tree tell it how your project installs and runs, so commands match your repository.</p></article>
+    <article class="feature">{% icon 'question' 24 %}<h3>Asks instead of guessing</h3><p>Missing a demo link, license or audience? You get a few short questions. Skipped answers become placeholders, never made-up facts.</p></article>
+    <article class="feature">{% icon 'paintbrush' 24 %}<h3>11 README templates</h3><p>Modern showcase, minimal, enterprise, beginner-friendly, developer quickstart, research, plus five profile layouts.</p></article>
+    <article class="feature">{% icon 'diff' 24 %}<h3>Compare output, code and diff</h3><p>See the rendered README side by side with the original, read the Markdown, or review a GitHub-style diff of every change.</p></article>
+    <article class="feature">{% icon 'comment' 24 %}<h3>Refine in plain English</h3><p>"Add a Docker section", "make it shorter", "translate to Hindi": each request becomes a new version you can compare.</p></article>
+    <article class="feature">{% icon 'download' 24 %}<h3>Ready to commit</h3><p>Copy the Markdown or download <code>README.md</code>. Badges, tables, alerts and Mermaid diagrams render just like on GitHub.</p></article>
+  </div>
+</section>
+
+<section class="band band-alt" id="how-it-works" aria-labelledby="how-h">
+  <h2 id="how-h" class="band-title">How it works</h2>
+  <ol class="steps">
+    <li><span class="step-n">1</span><h3>Paste a repository</h3><p>Enter <code>owner/repo</code>, a GitHub URL, or a username to pick from their repositories.</p></li>
+    <li><span class="step-n">2</span><h3>Pick a style</h3><p>Choose a template and the sections you want, and add your own requirements.</p></li>
+    <li><span class="step-n">3</span><h3>Answer a few questions</h3><p>Only for details that aren't in the code, like a demo URL or who it's for.</p></li>
+    <li><span class="step-n">4</span><h3>Review and download</h3><p>Compare against the original, request changes, then download <code>README.md</code>.</p></li>
+  </ol>
+</section>
+
+<section class="band" id="templates" aria-labelledby="templates-h">
+  <h2 id="templates-h" class="band-title">README templates for every kind of project</h2>
+  <p class="band-lead">From a weekend script to an enterprise service: pick the tone and structure that fits.</p>
+  <div class="template-grid">
+    {% for key, t in templates.items %}<article class="template-card"><div class="t-icon" aria-hidden="true">{{ t.icon }}</div><h3>{{ t.name }}</h3><p>{{ t.tagline }}</p></article>{% endfor %}
+  </div>
+</section>
+
+<section class="band band-alt" id="profile-readme" aria-labelledby="profile-h">
+  <div class="split">
+    <div>
+      <p class="eyebrow">{% icon 'sparkle' %} GitHub profile README generator</p>
+      <h2 id="profile-h" class="band-title left">A profile README that sounds like you</h2>
+      <p>Your profile README is the first thing people see on <code>github.com/you</code>. Open the repository named after your
+        username and RepoDoc writes about <strong>you</strong>, not a project. It uses your GitHub bio, your best repositories and your current README.</p>
+      <ul class="checklist">
+        <li>{% icon 'check' %} Featured projects described from their own READMEs</li>
+        <li>{% icon 'check' %} Skill icons only for skills your work shows</li>
+        <li>{% icon 'check' %} GitHub stats, streak and top-language cards that follow light and dark mode</li>
+        <li>{% icon 'check' %} Your real links and contact details, kept exactly</li>
+      </ul>
+    </div>
+    <div class="template-grid compact-2">
+      {% for key, t in profile_templates.items %}<article class="template-card"><div class="t-icon" aria-hidden="true">{{ t.icon }}</div><h3>{{ t.name }}</h3><p>{{ t.tagline }}</p></article>{% endfor %}
+    </div>
+  </div>
+</section>
+
+<section class="band" id="faq" aria-labelledby="faq-h">
+  <h2 id="faq-h" class="band-title">Frequently asked questions</h2>
+  <div class="faq">
+    {% for q, a in faq %}
+    <details{% if forloop.first %} open{% endif %}><summary>{{ q }}</summary><p>{{ a|safe }}</p></details>
     {% endfor %}
   </div>
-</div>
+</section>
+
+<section class="cta-band" aria-labelledby="cta-h">
+  <h2 id="cta-h">Give your project the README it deserves</h2>
+  <p>Free to start. Works with any public GitHub repository.</p>
+  <a class="btn btn-primary btn-lg" href="{% url 'signup' %}">Create your free account</a>
+</section>
 {% endif %}
 {% endblock %}

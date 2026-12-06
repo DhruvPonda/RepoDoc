@@ -4,7 +4,7 @@
 {% block content %}
 <div class="profile-layout">
   <aside>
-    <div class="avatar-letter">{{ user.username|first|upper }}</div>
+    <div class="avatar-letter" aria-hidden="true">{{ user.username|first|upper }}</div>
     <h1 class="profile-name">{{ user.username }}</h1>
     <p class="profile-login">{{ user.email }}</p>
     <ul class="sidebar-list">
@@ -15,18 +15,26 @@
   </aside>
 
   <section>
-    <nav class="UnderlineNav" style="margin-bottom:24px">
-      <span class="UnderlineNav-item active">{% icon 'key' %} Password</span>
+    <nav class="UnderlineNav" style="margin-bottom:24px" aria-label="Settings">
+      <span class="UnderlineNav-item active">{% icon 'key' %} Account settings</span>
     </nav>
-    <div class="Box" style="max-width:480px">
-      <div class="Box-header"><h3 class="Box-title">Change password</h3></div>
+    <div class="Box" style="max-width:520px">
+      <div class="Box-header"><h2 class="Box-title">Change password</h2></div>
       <form method="post" class="Box-body">
         {% csrf_token %}
         {% include 'registration/_field.html' with field=form.old_password %}
         {% include 'registration/_field.html' with field=form.new_password1 %}
         {% include 'registration/_field.html' with field=form.new_password2 %}
-        <button class="btn btn-primary">Update password</button>
+        <button type="submit" class="btn btn-primary">Update password</button>
       </form>
+    </div>
+
+    <div class="Box danger-box" style="max-width:520px;margin-top:24px">
+      <div class="Box-header"><h2 class="Box-title">Danger zone</h2></div>
+      <div class="Box-row">
+        <div><b>Delete your account</b><p class="muted small" style="margin:2px 0 0">Permanently removes your account and all your drafts. See our <a href="{% url 'privacy' %}">Privacy Policy</a>.</p></div>
+        <a class="btn btn-danger btn-sm" href="{% url 'delete_account' %}">Delete account</a>
+      </div>
     </div>
   </section>
 </div>

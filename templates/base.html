@@ -3,80 +3,138 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>{% block title %}RepoDoc{% endblock %} · RepoDoc</title>
+  <title>{% block title %}RepoDoc{% endblock %}{% block title_suffix %} · RepoDoc{% endblock %}</title>
+  <meta name="description" content="{% block description %}RepoDoc is an AI README generator for GitHub. It reads your repository, asks for anything it can't find, and writes a polished README.md or GitHub profile README you can compare, refine and download.{% endblock %}">
+  <meta name="robots" content="{% block robots %}noindex, nofollow{% endblock %}">
+  <link rel="canonical" href="{% block canonical %}{{ canonical_url }}{% endblock %}">
+  <meta name="theme-color" content="#ffffff" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#0d1117" media="(prefers-color-scheme: dark)">
+  <link rel="icon" href="{% static 'img/favicon.svg' %}" type="image/svg+xml">
+
+  <meta property="og:type" content="website">
+  <meta property="og:site_name" content="RepoDoc">
+  <meta property="og:title" content="{% block og_title %}RepoDoc: AI README generator for GitHub{% endblock %}">
+  <meta property="og:description" content="{% block og_description %}Turn any GitHub repository into a clear, professional README. RepoDoc reads the code, asks what it can't find, and lets you compare every version.{% endblock %}">
+  <meta property="og:url" content="{{ canonical_url }}">
+  <meta property="og:image" content="{{ site_url }}{% static 'img/og-card.png' %}">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:image" content="{{ site_url }}{% static 'img/og-card.png' %}">
+
   <script>
     document.documentElement.dataset.theme = localStorage.getItem('rd-ui-theme')
       || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   </script>
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=6">
-  <link rel="stylesheet" href="{% static 'css/markdown.css' %}?v=6">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}">
+  <link rel="stylesheet" href="{% static 'css/markdown.css' %}">
   <style>{{ pygments_css|safe }}</style>
+  {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
+  <a class="skip-link" href="#main">Skip to content</a>
+
   <header class="header">
-    <a href="{% url 'home' %}" class="brand"><span class="brand-mark">{% icon 'book' 18 %}</span> RepoDoc</a>
-    <form method="post" action="{% url 'home' %}" class="header-search" data-loading="Fetching from GitHub…">
+    <a href="{% url 'home' %}" class="brand" aria-label="RepoDoc home">
+      <img src="{% static 'img/favicon.svg' %}" alt="" width="32" height="32" class="brand-logo"> <span>RepoDoc</span>
+    </a>
+    {% if user.is_authenticated %}
+    <form method="post" action="{% url 'home' %}" class="header-search" role="search" data-loading="Fetching from GitHub…">
       {% csrf_token %}
+      <label for="header-q" class="sr-only">Find a GitHub user or repository</label>
       {% icon 'search' %}
-      <input name="q" placeholder="Type a username, owner/repo or GitHub URL" autocomplete="off">
+      <input id="header-q" name="q" placeholder="Type a username, owner/repo or GitHub URL" autocomplete="off" required>
     </form>
-    <div class="header-right">
-      {% if ai_enabled %}
-        <span class="Label key-status" title="{% for k in ai_keys %}{{ k.label }} ({{ k.model }}): {{ k.requests }} requests{% if k.cooling_for %}, rate limited for {{ k.cooling_for }}s{% endif %}{% if k.remaining_tokens is not None %}, {{ k.remaining_tokens }} tokens left this minute{% endif %}{% if k.last_error %}, last error: {{ k.last_error }}{% endif %}&#10;{% endfor %}">
+    {% endif %}
+    <nav class="header-right" aria-label="Account">
+      {% if show_ai_status %}
+        {% if ai_enabled %}
+        <span class="Label key-status hide-sm" title="{% for k in ai_keys %}{{ k.label }} ({{ k.model }}): {{ k.requests }} requests{% if k.cooling_for %}, rate limited for {{ k.cooling_for }}s{% endif %}{% if k.remaining_tokens is not None %}, {{ k.remaining_tokens }} tokens left this minute{% endif %}{% if k.last_error %}, last error: {{ k.last_error }}{% endif %}&#10;{% endfor %}">
           {% for k in ai_keys %}<span class="key-dot {% if k.cooling_for %}cooling{% endif %}"></span>{% endfor %}
           {% regroup ai_keys by provider as provs %}{% for p in provs %}{% if p.grouper == 'groq' %}Groq{% else %}NVIDIA{% endif %}{% if not forloop.last %} + {% endif %}{% endfor %}
         </span>
-      {% else %}
-        <span class="Label Label--attention" title="Add GROQ_API_KEY_1 and/or NVIDIA_API_KEY to .env for AI writing">Offline mode</span>
+        {% else %}
+        <span class="Label Label--attention hide-sm" title="Add GROQ_API_KEY_1 or NVIDIA_API_KEY to .env">Offline mode</span>
+        {% endif %}
       {% endif %}
-      <button class="btn btn-sm btn-invisible" id="ui-theme-toggle" title="Switch light / dark theme">
+      <button type="button" class="btn btn-sm btn-invisible btn-icon" id="ui-theme-toggle" aria-label="Switch between light and dark theme">
         <span class="when-dark">{% icon 'sun' %}</span><span class="when-light">{% icon 'moon' %}</span>
       </button>
       {% if user.is_authenticated %}
         <details class="user-menu">
-          <summary class="avatar-sm" title="{{ user.username }}" aria-label="Open user menu">{{ user.username|first|upper }}</summary>
-          <div class="dropdown">
-            <div class="dropdown-header">Signed in as <b>{{ user.username }}</b></div>
-            <a class="dropdown-item" href="{% url 'home' %}">{% icon 'history' %} Your drafts</a>
-            <a class="dropdown-item" href="{% url 'account' %}">{% icon 'key' %} Account &amp; password</a>
-            {% if user.is_staff %}<a class="dropdown-item" href="/admin/">{% icon 'note' %} Admin</a>{% endif %}
+          <summary class="avatar-sm" aria-label="Open account menu for {{ user.username }}">{{ user.username|first|upper }}</summary>
+          <div class="dropdown" role="menu">
+            <div class="dropdown-header">Signed in as <b>{{ user.username }}</b>
+              {% if ai_actions_left is not None %}<div class="muted small">{{ ai_actions_left }} of {{ ai_actions_per_hour }} AI actions left this hour</div>{% endif %}
+            </div>
+            <a class="dropdown-item" role="menuitem" href="{% url 'home' %}">{% icon 'history' %} Your drafts</a>
+            <a class="dropdown-item" role="menuitem" href="{% url 'account' %}">{% icon 'key' %} Account &amp; password</a>
+            {% if user.is_staff %}<a class="dropdown-item" role="menuitem" href="/admin/">{% icon 'note' %} Admin</a>{% endif %}
             <form method="post" action="{% url 'logout' %}">{% csrf_token %}
-              <button class="dropdown-item">{% icon 'arrow-right' %} Sign out</button>
+              <button type="submit" class="dropdown-item" role="menuitem">{% icon 'arrow-right' %} Sign out</button>
             </form>
           </div>
         </details>
       {% elif request.resolver_match.url_name != 'login' and request.resolver_match.url_name != 'signup' %}
-        <a class="btn btn-sm" href="{% url 'login' %}">Sign in</a>
+        <a class="btn btn-sm btn-invisible hide-xs" href="{% url 'login' %}">Sign in</a>
         <a class="btn btn-sm btn-primary" href="{% url 'signup' %}">Sign up</a>
       {% endif %}
-    </div>
+    </nav>
   </header>
 
   {% if messages %}
-  <div class="flash-wrap">
-    {% for m in messages %}<div class="flash flash-{{ m.tags }}"><span>{{ m }}</span><button onclick="this.parentElement.remove()" aria-label="Dismiss">×</button></div>{% endfor %}
+  <div class="flash-wrap" role="status" aria-live="polite">
+    {% for m in messages %}<div class="flash flash-{{ m.tags }}" {% if m.tags == 'success' %}data-autohide{% endif %}><span>{{ m }}</span><button type="button" onclick="this.parentElement.remove()" aria-label="Dismiss message">×</button></div>{% endfor %}
   </div>
   {% endif %}
 
-  <main class="container {% block container_class %}{% endblock %}">{% block content %}{% endblock %}</main>
+  <main id="main" class="{% block main_class %}container{% endblock %}" tabindex="-1">{% block content %}{% endblock %}</main>
 
   <footer class="footer">
-    <span>RepoDoc · README writer</span>
-    <span>{% if ai_enabled %}AI: {{ ai_models|join:' + ' }}{% else %}AI: offline mode{% endif %}</span>
+    <div class="footer-inner">
+      <div class="footer-brand">
+        <a href="{% url 'home' %}" class="brand"><img src="{% static 'img/favicon.svg' %}" alt="" width="24" height="24"> RepoDoc</a>
+        <p class="muted small">An AI README generator for GitHub repositories and profile READMEs.</p>
+      </div>
+      <nav class="footer-links" aria-label="Footer">
+        <div>
+          <h2>Product</h2>
+          <a href="{% url 'home' %}#features">Features</a>
+          <a href="{% url 'home' %}#templates">README templates</a>
+          <a href="{% url 'home' %}#profile-readme">Profile README generator</a>
+          <a href="{% url 'home' %}#faq">FAQ</a>
+        </div>
+        <div>
+          <h2>Account</h2>
+          {% if user.is_authenticated %}
+            <a href="{% url 'home' %}">Your drafts</a>
+            <a href="{% url 'account' %}">Account settings</a>
+          {% else %}
+            <a href="{% url 'signup' %}">Create a free account</a>
+            <a href="{% url 'login' %}">Sign in</a>
+            <a href="{% url 'password_reset' %}">Reset your password</a>
+          {% endif %}
+        </div>
+        <div>
+          <h2>Legal</h2>
+          <a href="{% url 'privacy' %}">Privacy Policy</a>
+          <a href="{% url 'terms' %}">Terms of Service</a>
+        </div>
+      </nav>
+    </div>
+    <p class="footer-legal muted small">© {% now "Y" %} RepoDoc. Not affiliated with GitHub, Inc. GitHub is a trademark of GitHub, Inc.</p>
   </footer>
 
-  <div id="loading" class="loading" hidden>
+  <div id="loading" class="loading" hidden role="alertdialog" aria-modal="true" aria-labelledby="loading-text" aria-describedby="loading-step">
     <div class="loading-card">
-      <div class="spinner"></div>
+      <div class="spinner" aria-hidden="true"></div>
       <p id="loading-text"><b>Working…</b></p>
-      <p class="muted small">This usually takes 10 seconds to 2 minutes, depending on which AI model takes the request and how long the README is.</p>
+      <p class="muted small" id="loading-step">This usually takes 10 seconds to 2 minutes.</p>
+      <p class="muted small loading-elapsed" aria-hidden="true"><span id="loading-seconds">0</span>s</p>
     </div>
   </div>
 
-  <style>
-    [data-theme="dark"] .when-light, [data-theme="light"] .when-dark { display: none; }
-  </style>
-  <script src="{% static 'js/app.js' %}?v=6"></script>
+  <script src="{% static 'js/app.js' %}" defer></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

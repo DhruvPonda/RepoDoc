@@ -1,0 +1,135 @@
+{% extends 'legal/_layout.html' %}
+{% block title %}Privacy Policy{% endblock %}
+{% block description %}How RepoDoc, the AI README generator for GitHub, collects, uses, shares and protects your data, and how to delete your account.{% endblock %}
+{% block heading %}Privacy Policy{% endblock %}
+{% block toc %}
+  <li><a href="#summary">The short version</a></li>
+  <li><a href="#collect">What we collect</a></li>
+  <li><a href="#use">How we use it</a></li>
+  <li><a href="#share">Who we share it with</a></li>
+  <li><a href="#cookies">Cookies and local storage</a></li>
+  <li><a href="#retention">How long we keep it</a></li>
+  <li><a href="#rights">Your choices and rights</a></li>
+  <li><a href="#security">Security</a></li>
+  <li><a href="#children">Children</a></li>
+  <li><a href="#transfers">International transfers</a></li>
+  <li><a href="#changes">Changes</a></li>
+  <li><a href="#contact">Contact</a></li>
+{% endblock %}
+{% block other %}See also the <a href="{% url 'terms' %}">Terms of Service</a>.{% endblock %}
+{% block body %}
+<p>RepoDoc ("we", "us") is an AI README generator operated by {{ operator }}. This policy explains what
+  information RepoDoc handles when you use the website, why, and the choices you have.</p>
+
+<section id="summary">
+  <h2>The short version</h2>
+  <ul>
+    <li>We store your account (username, email, a hashed password) and the READMEs you create.</li>
+    <li>To write a README, we send public information about the repository, plus your instructions and answers, to an AI provider (Groq or NVIDIA).</li>
+    <li>We don't sell your data, show ads, or use advertising or analytics trackers.</li>
+    <li>You can delete your account and everything in it at any time from <a href="{% url 'account' %}">Account settings</a>.</li>
+  </ul>
+</section>
+
+<section id="collect">
+  <h2>What we collect</h2>
+  <h3>Information you give us</h3>
+  <ul>
+    <li><b>Account details:</b> your username, email address and password. Passwords are stored only as a salted, one-way hash; we can't read them.</li>
+    <li><b>What you write in RepoDoc:</b> the templates and sections you pick, your requirements, your answers to RepoDoc's questions, and your change requests.</li>
+  </ul>
+  <h3>Information created when you use RepoDoc</h3>
+  <ul>
+    <li><b>Drafts and versions:</b> every README version generated for you, a short summary of what changed, and which AI model wrote it.</li>
+    <li><b>Repository snapshots:</b> when you open a repository, we fetch public information about it from GitHub's API: its name, description, topics, languages, file list, current README and short excerpts of key files. For a profile README, this includes the public GitHub profile and the start of the owner's public repositories' READMEs. We only read <b>public</b> repositories; RepoDoc never asks for your GitHub password or access to your code.</li>
+    <li><b>Usage counters:</b> how many AI actions your account used in the current hour (limit: {{ ai_actions_per_hour }}), so the service stays available for everyone.</li>
+  </ul>
+  <h3>Technical information</h3>
+  <ul>
+    <li><b>IP address:</b> used briefly to limit repeated sign-in and sign-up attempts. These counters expire within an hour and aren't linked to your account.</li>
+    <li><b>Server logs:</b> like most websites, our servers record requests (IP address, page, time, browser type) and errors, to keep the service running and secure.</li>
+  </ul>
+</section>
+
+<section id="use">
+  <h2>How we use it</h2>
+  <ul>
+    <li>To run RepoDoc: show repositories, generate, compare and store your README drafts.</li>
+    <li>To keep your account secure: sign-in, password resets, and protection against abuse and automated attacks.</li>
+    <li>To send emails you ask for, such as password-reset links. We don't send marketing emails.</li>
+    <li>To fix problems and improve reliability, using logs and error reports.</li>
+  </ul>
+  <p>We don't sell or rent personal information, we don't use it for advertising, and we don't use your drafts to train AI models.</p>
+</section>
+
+<section id="share">
+  <h2>Who we share it with</h2>
+  <p>We share information only with the services RepoDoc needs to work:</p>
+  <ul>
+    <li><b>AI providers.</b> To analyze a repository and write a README, we send the repository snapshot, your selected template and sections, your requirements, your answers and your change requests to
+      <a href="https://groq.com/privacy-policy" rel="noopener" target="_blank">Groq</a> or
+      <a href="https://www.nvidia.com/en-us/about-nvidia/privacy-policy/" rel="noopener" target="_blank">NVIDIA</a>. They process it to return the response, under their own terms and privacy policies. Your email and password are never sent to them. Avoid putting secrets or personal data you don't want processed into requirements or answers.</li>
+    <li><b>GitHub.</b> Our server requests public repository and profile data from GitHub's API. GitHub sees requests from our server, not from you. See <a href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement" rel="noopener" target="_blank">GitHub's privacy statement</a>.</li>
+    <li><b>Images inside READMEs.</b> READMEs often include badges, avatars, skill icons and stats cards hosted by other services (for example shields.io, skillicons.dev, GitHub, and GitHub stats-card services). When RepoDoc shows a rendered README, your browser loads those images directly from those services, which can see your IP address and browser details, just like viewing the README on GitHub.</li>
+    <li><b>Diagram rendering.</b> If a README contains Mermaid diagrams, the draft page loads the Mermaid library from the <a href="https://www.jsdelivr.com/terms/privacy-policy-jsdelivr-net" rel="noopener" target="_blank">jsDelivr</a> content delivery network.</li>
+    <li><b>Infrastructure providers</b> that host our servers and database and deliver our emails, acting on our instructions.</li>
+    <li><b>Legal reasons:</b> if required by law, or to protect the rights, safety and security of our users, the public or RepoDoc.</li>
+  </ul>
+</section>
+
+<section id="cookies">
+  <h2>Cookies and local storage</h2>
+  <p>RepoDoc uses only the cookies it needs to work. There are no advertising or analytics cookies.</p>
+  <div class="table-wrap">
+  <table class="legal-table">
+    <thead><tr><th scope="col">Name</th><th scope="col">Purpose</th><th scope="col">Lasts</th></tr></thead>
+    <tbody>
+      <tr><td><code>sessionid</code></td><td>Keeps you signed in</td><td>2 weeks, or until you sign out</td></tr>
+      <tr><td><code>csrftoken</code></td><td>Protects forms against cross-site request forgery</td><td>1 year</td></tr>
+      <tr><td><code>messages</code></td><td>Shows one-time notices, such as "Version 2 created"</td><td>Until the notice is shown</td></tr>
+    </tbody>
+  </table>
+  </div>
+  <p>Your browser's local storage also remembers display preferences (light or dark theme, README preview theme, side-by-side or unified diff). These stay on your device and are never sent to us.</p>
+</section>
+
+<section id="retention">
+  <h2>How long we keep it</h2>
+  <ul>
+    <li><b>Account, drafts and versions:</b> until you delete them. Deleting a draft removes it and all its versions; deleting your account removes your account and all your drafts immediately.</li>
+    <li><b>Repository snapshots:</b> they contain only public GitHub information, are shared between users who open the same repository, and are refreshed when the repository is opened again after an hour.</li>
+    <li><b>Rate-limit counters:</b> up to one hour.</li>
+    <li><b>Server logs and backups:</b> for a limited period, then deleted or overwritten in the normal course of operations.</li>
+  </ul>
+</section>
+
+<section id="rights">
+  <h2>Your choices and rights</h2>
+  <ul>
+    <li><b>See your data:</b> all your drafts and versions are in your account, and you can download any README.</li>
+    <li><b>Correct it:</b> change your password in <a href="{% url 'account' %}">Account settings</a>. To change your email address, contact us.</li>
+    <li><b>Delete it:</b> delete single drafts from the draft page, or your whole account from <a href="{% url 'account' %}">Account settings</a>. This is immediate and permanent.</li>
+    <li><b>Ask us:</b> depending on where you live, you may have the right to access, correct, delete or export your personal data, or to object to or restrict how we use it. Contact us and we'll respond within the time required by law. You can also complain to your local data protection authority.</li>
+  </ul>
+</section>
+
+<section id="security">
+  <h2>Security</h2>
+  <p>We protect your data with hashed passwords, encrypted connections (HTTPS) in production, protection against cross-site attacks, and limits on sign-in attempts. No online service is completely secure, so please use a unique password for RepoDoc.</p>
+</section>
+
+<section id="children">
+  <h2>Children</h2>
+  <p>RepoDoc is not intended for children under 13, or under the minimum age required to consent to data processing in your country. We don't knowingly collect their personal information. If you believe a child has created an account, contact us and we'll delete it.</p>
+</section>
+
+<section id="transfers">
+  <h2>International transfers</h2>
+  <p>Our AI and infrastructure providers may process data in other countries, including the United States. Where the law requires it, we rely on appropriate safeguards for these transfers.</p>
+</section>
+
+<section id="changes">
+  <h2>Changes to this policy</h2>
+  <p>If we change this policy, we'll update the date at the top. For significant changes, we'll show a notice in RepoDoc before they take effect.</p>
+</section>
+{% endblock %}

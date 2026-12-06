@@ -1,59 +1,60 @@
 {% extends 'base.html' %}
 {% load ui %}
 {% block title %}README v{{ current.number }} · {{ repo.full_name }}{% endblock %}
-{% block container_class %}container-lg{% endblock %}
+{% block main_class %}container container-lg{% endblock %}
 {% block content %}
 <div class="repohead">
   <div>
-    <nav class="crumbs" style="margin-bottom:8px">{% icon 'repo' %}
-      <a href="{% url 'user_repos' repo.owner %}">{{ repo.owner }}</a><span class="sep">/</span>
+    <nav class="crumbs" aria-label="Breadcrumb" style="margin-bottom:8px">{% icon 'repo' %}
+      <a href="{% url 'user_repos' repo.owner %}">{{ repo.owner }}</a><span class="sep" aria-hidden="true">/</span>
       <strong><a href="{% url 'repo_detail' repo.owner repo.name %}">{{ repo.name }}</a></strong>
       <span class="Label">{{ template.icon }} {{ template.name }}</span>
       {% if draft.offline %}<span class="Label Label--attention">offline</span>{% endif %}
     </nav>
-    <div class="versions">
+    <div class="versions" aria-label="Versions">
       <span class="muted small" style="margin-right:4px">Versions</span>
       {% for v in versions %}
-        <a href="?v={{ v.number }}" class="ver {% if v.number == current.number %}active{% endif %}"
+        <a href="?v={{ v.number }}" class="ver {% if v.number == current.number %}active{% endif %}" {% if v.number == current.number %}aria-current="page"{% endif %}
            title="{% if v.change_request %}{{ v.change_request }}{% else %}{{ v.template }} template{% endif %}">v{{ v.number }}</a>
       {% endfor %}
     </div>
   </div>
   <div class="btn-row">
-    <button class="btn" id="copy-md">{% icon 'copy' %} <span>Copy Markdown</span></button>
+    <button type="button" class="btn" id="copy-md">{% icon 'copy' %} <span>Copy Markdown</span></button>
     <a class="btn btn-primary" href="{% url 'download_version' draft.pk current.number %}">{% icon 'download' %} Download README.md</a>
   </div>
 </div>
 
 <div class="layout layout-wide-side">
   <div class="Box">
-    <div class="Box-header">
-      <nav class="UnderlineNav" data-tabs="draft">
-        <button class="UnderlineNav-item active" data-tab="tab-output">{% icon 'eye' %} Output</button>
-        <button class="UnderlineNav-item" data-tab="tab-code">{% icon 'code' %} Code</button>
-        <button class="UnderlineNav-item" data-tab="tab-changes">{% icon 'diff' %} Changes
+    <div class="Box-header Box-header--tabs">
+      <nav class="UnderlineNav" data-tabs="draft" role="tablist" aria-label="View">
+        <button type="button" role="tab" class="UnderlineNav-item active" data-tab="tab-output" aria-controls="tab-output">{% icon 'eye' %} Output</button>
+        <button type="button" role="tab" class="UnderlineNav-item" data-tab="tab-code" aria-controls="tab-code">{% icon 'code' %} Code</button>
+        <button type="button" role="tab" class="UnderlineNav-item" data-tab="tab-changes" aria-controls="tab-changes">{% icon 'diff' %} Changes
           <span class="stat-add">+{{ stats.added }}</span><span class="stat-del">−{{ stats.removed }}</span></button>
       </nav>
       <form method="get" class="compare-form">
         <input type="hidden" name="v" value="{{ current.number }}">
         <input type="hidden" name="tab" class="keep-tab">
-        <label class="muted small" for="base">Compare v{{ current.number }} with</label>
+        <label class="muted small nowrap" for="base">Compare v{{ current.number }} with</label>
         <select id="base" name="base" onchange="this.form.submit()">
           <option value="original" {% if base_param == 'original' %}selected{% endif %}>Original README</option>
           {% for v in versions %}{% if v.number != current.number %}
             <option value="{{ v.number }}" {% if base_param == v.number|stringformat:'s' %}selected{% endif %}>Version {{ v.number }}</option>
           {% endif %}{% endfor %}
         </select>
+        <noscript><button class="btn btn-sm">Compare</button></noscript>
       </form>
     </div>
 
     <!-- OUTPUT: rendered side by side -->
-    <div class="tab-pane active" id="tab-output">
+    <section class="tab-pane active" id="tab-output" role="tabpanel" aria-label="Rendered output">
       <div class="toolbar">
         {% include 'core/_theme_picker.html' %}
-        <div class="btn-group" data-layout-toggle>
-          <button type="button" class="btn btn-sm selected" data-layout="split">Side by side</button>
-          <button type="button" class="btn btn-sm" data-layout="single">New only</button>
+        <div class="btn-group" data-layout-toggle role="group" aria-label="Layout">
+          <button type="button" class="btn btn-sm selected" data-layout="split" aria-pressed="true">Side by side</button>
+          <button type="button" class="btn btn-sm" data-layout="single" aria-pressed="false">New only</button>
         </div>
       </div>
       <div class="compare-grid" data-layout-target>
@@ -63,31 +64,36 @@
           {% else %}<div class="blankslate">Nothing here yet.</div>{% endif %}
         </div>
         <div class="compare-col new">
-          <div class="col-label"><span class="Label">After</span> Version {{ current.number }} <span class="muted">· {{ current.template }}{% if current.model %} · written by {{ current.model }}{% endif %}</span></div>
+          <div class="col-label"><span class="Label">After</span> Version {{ current.number }} <span class="muted">· {{ current.template }}{% if current.model and show_ai_status %} · {{ current.model }}{% endif %}</span></div>
           <article class="markdown-body md-preview">{{ new_html|safe }}</article>
         </div>
       </div>
-    </div>
+    </section>
 
     <!-- CODE: raw markdown side by side -->
-    <div class="tab-pane" id="tab-code">
+    <section class="tab-pane" id="tab-code" role="tabpanel" aria-label="Markdown code">
       <div class="compare-grid">
         <div class="compare-col old"><div class="col-label"><span class="Label">Before</span> {{ base_label }}</div>
           <pre class="code-view">{{ base_content|default:"(empty)" }}</pre></div>
-        <div class="compare-col new"><div class="col-label"><span class="Label">After</span> README.md — version {{ current.number }}</div>
+        <div class="compare-col new"><div class="col-label"><span class="Label">After</span> README.md, version {{ current.number }}</div>
           <pre class="code-view" id="current-md">{{ current.content }}</pre></div>
       </div>
-    </div>
+    </section>
 
-    <!-- CHANGES: split diff -->
-    <div class="tab-pane" id="tab-changes">
+    <!-- CHANGES: split or unified diff -->
+    <section class="tab-pane" id="tab-changes" role="tabpanel" aria-label="Changes">
       <div class="diff-stats">
         <span class="stat-add">+{{ stats.added }}</span><span class="stat-del">−{{ stats.removed }}</span>
-        <span class="diffstat-bar" data-add="{{ stats.added }}" data-del="{{ stats.removed }}"></span>
+        <span class="diffstat-bar" data-add="{{ stats.added }}" data-del="{{ stats.removed }}" aria-hidden="true"></span>
         <span class="muted">{{ stats.unchanged }} unchanged · {{ base_label }} → version {{ current.number }}</span>
+        <div class="btn-group" data-diff-toggle role="group" aria-label="Diff layout">
+          <button type="button" class="btn btn-sm selected" data-diff="split" aria-pressed="true">Split</button>
+          <button type="button" class="btn btn-sm" data-diff="unified" aria-pressed="false">Unified</button>
+        </div>
       </div>
       <div class="diff-wrap">
-        <table class="diff">
+        <table class="diff diff-split diff-view" data-diff-view="split">
+          <caption class="sr-only">Changes from {{ base_label }} to version {{ current.number }}, side by side</caption>
           <colgroup><col class="ln"><col><col class="ln"><col></colgroup>
           {% for r in diff_rows %}
             {% if r.kind == 'skip' %}
@@ -104,68 +110,84 @@
             <tr><td colspan="4" class="blankslate">No differences.</td></tr>
           {% endfor %}
         </table>
+        <table class="diff diff-unified diff-view" data-diff-view="unified" hidden>
+          <caption class="sr-only">Changes from {{ base_label }} to version {{ current.number }}, unified</caption>
+          <colgroup><col class="ln"><col class="ln"><col></colgroup>
+          {% for r in unified_rows %}
+            {% if r.kind == 'skip' %}
+              <tr class="skip"><td colspan="3">⋯ {{ r.count }} unchanged line{{ r.count|pluralize }}</td></tr>
+            {% else %}
+              <tr class="{{ r.kind }}"><td class="ln">{{ r.ln }}</td><td class="ln">{{ r.rn }}</td>
+                <td class="t">{% if r.html %}{{ r.html|safe }}{% else %}{{ r.text }}{% endif %}</td></tr>
+            {% endif %}
+          {% empty %}
+            <tr><td colspan="3" class="blankslate">No differences.</td></tr>
+          {% endfor %}
+        </table>
       </div>
-    </div>
+    </section>
   </div>
 
-  <aside class="side-stack sticky-side">
-    <div class="Box">
-      <div class="Box-header"><h3 class="Box-title">{% icon 'note' %} What changed in v{{ current.number }}</h3></div>
+  <aside class="side-stack sticky-side" aria-label="Draft tools">
+    <section class="Box">
+      <div class="Box-header"><h2 class="Box-title">{% icon 'note' %} What changed in v{{ current.number }}</h2></div>
       <div class="Box-body">
         {% if current.change_request %}<blockquote class="request">{{ current.change_request }}</blockquote>{% endif %}
         <ul class="summary">{% for s in current.change_summary %}<li>{{ s }}</li>{% endfor %}</ul>
       </div>
-    </div>
+    </section>
 
-    <div class="Box">
-      <div class="Box-header"><h3 class="Box-title">{% icon 'comment' %} Request changes</h3></div>
+    <section class="Box">
+      <div class="Box-header"><h2 class="Box-title">{% icon 'comment' %} Request changes</h2></div>
       <form class="Box-body" method="post" action="{% url 'refine_draft' draft.pk %}" data-loading="Applying your changes…">
         {% csrf_token %}
         <input type="hidden" name="version" value="{{ current.number }}">
-        <textarea name="change_request" id="change-request" rows="4" required
+        <label for="change-request" class="sr-only">Describe the change you want</label>
+        <textarea name="change_request" id="change-request" rows="4" required maxlength="4000"
           placeholder="e.g. Add a section explaining the API endpoints and make the intro friendlier"
           {% if offline %}disabled{% endif %}></textarea>
-        <div class="chips" style="margin:8px 0 12px">
+        <div class="chips" style="margin:8px 0 12px" aria-label="Suggestions">
           {% for s in suggestions %}<button type="button" class="chip suggestion" {% if offline %}disabled{% endif %}>{{ s }}</button>{% endfor %}
         </div>
-        <button class="btn btn-primary btn-block" {% if offline %}disabled{% endif %}>Apply to v{{ current.number }} → new version</button>
-        {% if offline %}<p class="muted small" style="margin-bottom:0">Change requests need AI. Add <code>GROQ_API_KEY_1</code> or <code>NVIDIA_API_KEY</code> to <code>.env</code>.</p>{% endif %}
+        <button type="submit" class="btn btn-primary btn-block" {% if offline %}disabled{% endif %}>Apply to v{{ current.number }} → new version</button>
+        {% if offline %}<p class="form-hint">Change requests aren't available right now.</p>
+        {% elif ai_actions_left is not None %}<p class="form-hint">{{ ai_actions_left }} AI action{{ ai_actions_left|pluralize }} left this hour.</p>{% endif %}
       </form>
-    </div>
+    </section>
 
-    <div class="Box">
-      <div class="Box-header"><h3 class="Box-title">{% icon 'paintbrush' %} Switch template</h3></div>
+    <section class="Box">
+      <div class="Box-header"><h2 class="Box-title">{% icon 'paintbrush' %} Switch template</h2></div>
       <form class="Box-body" method="post" action="{% url 'retemplate_draft' draft.pk %}" data-loading="Rewriting in the new template…">
         {% csrf_token %}
         <div class="template-list">
           {% for key, t in templates.items %}
-          <button class="template-mini {% if key == current.template %}active{% endif %}" name="template" value="{{ key }}"
-                  {% if key == current.template %}disabled{% endif %} title="{{ t.tagline }}">
-            <span>{{ t.icon }}</span>{{ t.name }}
+          <button type="submit" class="template-mini {% if key == current.template %}active{% endif %}" name="template" value="{{ key }}"
+                  {% if key == current.template %}disabled aria-current="true"{% endif %} title="{{ t.tagline }}">
+            <span aria-hidden="true">{{ t.icon }}</span>{{ t.name }}
           </button>
           {% endfor %}
         </div>
       </form>
-    </div>
+    </section>
 
     {% if answered %}
-    <div class="Box">
-      <div class="Box-header"><h3 class="Box-title">{% icon 'question' %} Your answers</h3></div>
+    <section class="Box">
+      <div class="Box-header"><h2 class="Box-title">{% icon 'question' %} Your answers</h2></div>
       {% for q, a in answered %}
         <div class="Box-row" style="display:block"><b class="small">{{ q.question }}</b><br><span class="small {% if not a %}muted{% endif %}">{{ a|default:"(skipped)"|linebreaksbr }}</span></div>
       {% endfor %}
-    </div>
+    </section>
     {% endif %}
 
     {% if draft.instructions %}
-    <div class="Box">
-      <div class="Box-header"><h3 class="Box-title">{% icon 'note' %} Requirements</h3></div>
+    <section class="Box">
+      <div class="Box-header"><h2 class="Box-title">{% icon 'note' %} Requirements</h2></div>
       <div class="Box-body small">{{ draft.instructions|linebreaksbr }}</div>
-    </div>
+    </section>
     {% endif %}
 
-    <form method="post" action="{% url 'delete_draft' draft.pk %}" onsubmit="return confirm('Delete this draft and all its versions?')">
-      {% csrf_token %}<button class="btn btn-danger btn-block">{% icon 'trash' %} Delete draft</button>
+    <form method="post" action="{% url 'delete_draft' draft.pk %}" data-confirm="Delete this draft and all its versions? This can't be undone.">
+      {% csrf_token %}<button type="submit" class="btn btn-danger btn-block">{% icon 'trash' %} Delete draft</button>
     </form>
   </aside>
 </div>
@@ -175,7 +197,8 @@
   if (document.querySelector('pre.mermaid')) {
     try {
       const { default: mermaid } = await import('https://cdn.jsdelivr.net/npm/mermaid@11/dist/mermaid.esm.min.mjs');
-      mermaid.initialize({ startOnLoad: false, theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default' });
+      mermaid.initialize({ startOnLoad: false, securityLevel: 'strict',
+                           theme: document.documentElement.dataset.theme === 'dark' ? 'dark' : 'default' });
       await mermaid.run({ querySelector: 'pre.mermaid' });
     } catch (e) { console.warn('Mermaid unavailable', e); }
   }

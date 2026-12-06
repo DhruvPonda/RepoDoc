@@ -25,7 +25,7 @@ load_dotenv(BASE_DIR / '.env')
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-b9f8m9k@hp5^yse-(oaylx&lm829pk0h)%fn3sp+%zod4c_+*g'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-dev-only-key-set-DJANGO_SECRET_KEY-in-production'
 
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() in ('1', 'true', 'yes', 'on')
@@ -41,12 +41,15 @@ INSTALLED_APPS = [
     'django.contrib.contenttypes',
     'django.contrib.sessions',
     'django.contrib.messages',
+    'whitenoise.runserver_nostatic',  # let WhiteNoise serve static files in development too
     'django.contrib.staticfiles',
+    'django.contrib.sitemaps',
     'core',
 ]
 
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
+    'whitenoise.middleware.WhiteNoiseMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
     'django.middleware.common.CommonMiddleware',
     'django.middleware.csrf.CsrfViewMiddleware',
@@ -129,6 +132,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
+STATIC_ROOT = BASE_DIR / 'staticfiles'  # filled by: python manage.py collectstatic
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -187,3 +191,69 @@ LOGIN_URL = 'login'
 LOGIN_REDIRECT_URL = 'home'
 LOGOUT_REDIRECT_URL = 'home'
 SESSION_COOKIE_AGE = 60 * 60 * 24 * 14  # two weeks
+
+
+# --- Production ----------------------------------------------------------------
+# Public site address, used for canonical links, social cards and the sitemap.
+SITE_URL = os.environ.get('SITE_URL', '').rstrip('/')
+SITE_NAME = 'RepoDoc'
+
+# Shown on the Privacy Policy and Terms pages. Set these before going public.
+SITE_OPERATOR = os.environ.get('SITE_OPERATOR', 'the RepoDoc team')            # who runs the service
+CONTACT_EMAIL = os.environ.get('CONTACT_EMAIL', '')                             # privacy / legal contact
+LEGAL_JURISDICTION = os.environ.get('LEGAL_JURISDICTION', '')                   # e.g. "India"
+LEGAL_UPDATED = '2026-12-06'                                                    # bump when the policies change
+CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', SITE_URL).split(',') if o.strip()]
+
+STORAGES = {
+    'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
+    # Compressed, cache-busted static files in production (served by WhiteNoise).
+    'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
+                    else 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+}
+
+if not DEBUG:
+    from django.core.exceptions import ImproperlyConfigured
+    if not os.environ.get('DJANGO_SECRET_KEY'):
+        raise ImproperlyConfigured('Set DJANGO_SECRET_KEY in the environment before running with DJANGO_DEBUG=false.')
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')  # behind a TLS-terminating proxy
+    SECURE_SSL_REDIRECT = os.environ.get('DJANGO_SSL_REDIRECT', 'true').lower() == 'true'
+    SESSION_COOKIE_SECURE = True
+    CSRF_COOKIE_SECURE = True
+    SECURE_HSTS_SECONDS = int(os.environ.get('DJANGO_HSTS_SECONDS', '2592000'))  # 30 days
+    SECURE_CONTENT_TYPE_NOSNIFF = True
+SECURE_REFERRER_POLICY = 'strict-origin-when-cross-origin'
+SESSION_COOKIE_HTTPONLY = True
+
+# Rate limits and other counters live in the database cache so they work across
+# several web workers. Create the table once with: python manage.py createcachetable
+CACHES = {'default': {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 'LOCATION': 'repodoc_cache'}}
+
+# Each AI action (analyze, write, change request, template switch) costs API quota.
+AI_ACTIONS_PER_HOUR = int(os.environ.get('AI_ACTIONS_PER_HOUR', '20'))   # per user; staff are exempt
+LOGIN_ATTEMPTS_PER_15_MIN = int(os.environ.get('LOGIN_ATTEMPTS_PER_15_MIN', '10'))
+SIGNUPS_PER_HOUR = int(os.environ.get('SIGNUPS_PER_HOUR', '5'))
+TRUST_X_FORWARDED_FOR = os.environ.get('TRUST_X_FORWARDED_FOR', 'false').lower() == 'true'
+
+# Email (password resets). Without EMAIL_HOST, emails are printed to the console.
+DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'RepoDoc <no-reply@localhost>')
+if os.environ.get('EMAIL_HOST'):
+    EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
+    EMAIL_HOST = os.environ['EMAIL_HOST']
+    EMAIL_PORT = int(os.environ.get('EMAIL_PORT', '587'))
+    EMAIL_HOST_USER = os.environ.get('EMAIL_HOST_USER', '')
+    EMAIL_HOST_PASSWORD = os.environ.get('EMAIL_HOST_PASSWORD', '')
+    EMAIL_USE_TLS = os.environ.get('EMAIL_USE_TLS', 'true').lower() == 'true'
+else:
+    EMAIL_BACKEND = 'django.core.mail.backends.console.EmailBackend'
+
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'formatters': {'plain': {'format': '{asctime} {levelname} {name}: {message}', 'style': '{'}},
+    'handlers': {'console': {'class': 'logging.StreamHandler', 'formatter': 'plain'}},
+    'loggers': {
+        'core': {'handlers': ['console'], 'level': 'INFO'},
+        'django.request': {'handlers': ['console'], 'level': 'ERROR'},
+    },
+}

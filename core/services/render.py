@@ -129,6 +129,32 @@ def collapse_equal(rows, context=3):
     return out
 
 
+def unified_rows(split_rows):
+    """GitHub-style single-column diff built from the (collapsed) split rows: within each
+    changed block, all removed lines come first, then all added lines."""
+    out, dels, adds = [], [], []
+
+    def flush():
+        out.extend(dels)
+        out.extend(adds)
+        dels.clear()
+        adds.clear()
+
+    for r in split_rows:
+        kind = r['kind']
+        if kind in ('equal', 'skip'):
+            flush()
+            out.append({'kind': 'skip', 'count': r['count']} if kind == 'skip' else
+                       {'kind': 'ctx', 'ln': r['ln'], 'rn': r['rn'], 'text': r['left']})
+            continue
+        if kind in ('change', 'delete'):
+            dels.append({'kind': 'del', 'ln': r['ln'], 'rn': '', 'text': r['left'], 'html': r.get('left_html')})
+        if kind in ('change', 'insert'):
+            adds.append({'kind': 'add', 'ln': '', 'rn': r['rn'], 'text': r['right'], 'html': r.get('right_html')})
+    flush()
+    return out
+
+
 PREVIEW_THEMES = {
     'github-light': ('GitHub Light', 'default'),
     'github-dark': ('GitHub Dark', 'github-dark'),

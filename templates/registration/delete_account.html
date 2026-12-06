@@ -1,0 +1,30 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Delete your account{% endblock %}
+{% block content %}
+<div class="narrow" style="max-width:560px">
+  <nav class="crumbs" aria-label="Breadcrumb" style="font-size:14px"><a href="{% url 'account' %}">Account</a><span class="sep" aria-hidden="true">/</span> Delete account</nav>
+  <div class="Box danger-box">
+    <div class="Box-header"><h1 class="Box-title" style="font-size:16px">{% icon 'trash' %} Delete your account</h1></div>
+    <form method="post" class="Box-body" data-confirm="Permanently delete your account and all drafts?">
+      {% csrf_token %}
+      <p>This permanently deletes <b>{{ user.username }}</b>, your <b>{{ draft_count }}</b> draft{{ draft_count|pluralize }}
+        and <b>{{ version_count }}</b> README version{{ version_count|pluralize }}. <b>This can't be undone.</b>
+        Download any README you want to keep first.</p>
+      {% if error %}<div class="flash flash-error" role="alert">{{ error }}</div>{% endif %}
+      <div class="form-group">
+        <label class="form-label" for="confirm">Type your username, <code>{{ user.username }}</code>, to confirm</label>
+        <input id="confirm" name="confirm" autocomplete="off" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Your password</label>
+        <input id="password" name="password" type="password" autocomplete="current-password" required>
+      </div>
+      <div class="btn-row">
+        <button type="submit" class="btn btn-danger">Delete my account permanently</button>
+        <a class="btn" href="{% url 'account' %}">Cancel</a>
+      </div>
+    </form>
+  </div>
+</div>
+{% endblock %}

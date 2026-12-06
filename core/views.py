@@ -1,7 +1,10 @@
+import logging
 from datetime import timedelta
 
+from django.conf import settings
 from django.contrib import messages
-from django.contrib.auth import login, update_session_auth_hash
+from django.contrib.auth import views as auth_views
+from django.contrib.auth import login, logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
 from django.contrib.auth.forms import PasswordChangeForm
 from django.http import HttpResponse
@@ -10,13 +13,15 @@ from django.utils import timezone
 from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
-from .forms import SignupForm
+from . import ratelimit
+from .forms import LoginForm, SignupForm
 from .models import ReadmeDraft, ReadmeVersion, Repository
 from .services import ai, github, offline
-from .services.render import collapse_equal, fix_branch_links, render_markdown, side_by_side_diff
+from .services.render import collapse_equal, fix_branch_links, render_markdown, side_by_side_diff, unified_rows
 from .services.templates import PROFILE_KINDS, TEMPLATES, options_for
 
 CACHE_FOR = timedelta(hours=1)
+log = logging.getLogger('core')
 
 
 # ---- helpers -------------------------------------------------------------------
@@ -24,6 +29,41 @@ CACHE_FOR = timedelta(hours=1)
 def _engine():
     """Groq when configured, otherwise the offline template writer."""
     return (ai, False) if ai.ai_configured() else (offline, True)
+
+
+def _public_error(request, exc):
+    """Visitors get a plain explanation; staff (and local development) see the technical detail."""
+    detail = str(exc)
+    log.warning('%s for user %s: %s', type(exc).__name__, getattr(request.user, 'pk', None), detail)
+    if settings.DEBUG or request.user.is_staff:
+        return detail
+    low = detail.lower()
+    if isinstance(exc, github.GitHubError):
+        if 'rate limit' in low:
+            return 'GitHub is limiting requests right now. Please try again in a few minutes.'
+        if 'not found' in low:
+            return "We couldn't find that on GitHub. Check the spelling; private repositories aren't supported."
+        if 'reach' in low:
+            return "We couldn't reach GitHub. Please try again in a moment."
+        return detail.split(' Add a GITHUB_TOKEN')[0]
+    if 'rate limit' in low or 'busy' in low:
+        return 'Our AI writers are busy right now. Please try again in a minute.'
+    if 'cut off' in low:
+        return 'The README came out too long. Choose fewer sections and try again.'
+    if 'too large' in low:
+        return 'This repository is too large to analyze right now. Please try again later.'
+    if 'change requests need ai' in low:
+        return 'Change requests are not available right now.'
+    return 'Something went wrong while writing your README. Please try again.'
+
+
+def _quota_exceeded(request, cost=1):
+    allowed, wait = ratelimit.ai_action_allowed(request, cost)
+    if not allowed:
+        minutes = max(1, round(wait / 60))
+        messages.error(request, f"You've used your {settings.AI_ACTIONS_PER_HOUR} AI actions for this hour. "
+                                f'You can continue in about {minutes} minute{"s" if minutes != 1 else ""}.')
+    return not allowed
 
 
 def _get_repo(owner, name, refresh=False):
@@ -90,7 +130,7 @@ def home(request):
         try:
             owner, name = github.parse_input(request.POST.get('q'))
         except github.GitHubError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, _public_error(request, exc))
             return redirect('home')
         if name:
             return redirect('repo_detail', owner=owner, name=name)
@@ -101,7 +141,35 @@ def home(request):
         'recent_drafts': ReadmeDraft.objects.filter(owner=request.user).select_related('repo')[:6] if mine else [],
         'templates': options_for('project')[0],
         'profile_templates': options_for('profile')[0],
+        'faq': FAQ,
     })
+
+
+# Shown on the landing page and published as FAQPage structured data.
+FAQ = [
+    ('What is RepoDoc?',
+     'RepoDoc is an AI README generator for GitHub. You point it at a repository, it reads the code and existing '
+     'README, asks you about anything it cannot find, and writes a complete README.md in the template you choose.'),
+    ('Is RepoDoc free?',
+     'Yes. Create a free account and generate READMEs for any public GitHub repository. Each account gets a number '
+     'of AI actions per hour to keep the service fast for everyone.'),
+    ('Does it work with private repositories?',
+     'Not yet. RepoDoc reads public repositories through the GitHub API, and it never asks for your GitHub password '
+     'or write access to your code.'),
+    ('Can it write my GitHub profile README?',
+     'Yes. Open the repository named after your username (for example <code>octocat/octocat</code>). RepoDoc detects '
+     'it as a profile README and writes about you: your skills, featured projects, GitHub stats and contact links.'),
+    ('Will it make things up?',
+     'RepoDoc only uses facts from your repository, your GitHub profile and your answers. When something is missing it '
+     'asks, and if you skip a question it leaves a placeholder instead of guessing. Skill icons and stats widgets are '
+     'checked automatically.'),
+    ('How do I get the README into my repository?',
+     'Copy the Markdown or download README.md, then commit it to the root of your repository. GitHub shows it on the '
+     'repository page (or on your profile, for a profile README).'),
+    ('Can I change the README after it is written?',
+     'Yes. Describe the change in plain English, such as "add a Docker section", or switch to another template. Every '
+     'change is a new version you can compare against the original as rendered output, Markdown or a diff.'),
+]
 
 
 @login_required
@@ -109,7 +177,7 @@ def user_repos(request, username):
     try:
         user, repos = github.list_repos(username)
     except github.GitHubError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _public_error(request, exc))
         return redirect('home')
     languages = sorted({r['language'] for r in repos if r.get('language')})
     return render(request, 'core/user_repos.html', {'gh_user': user, 'repos': repos, 'languages': languages})
@@ -120,7 +188,7 @@ def repo_detail(request, owner, name):
     try:
         repo = _get_repo(owner, name, refresh=request.GET.get('refresh') == '1')
     except github.GitHubError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _public_error(request, exc))
         return redirect('home')
     if request.GET.get('refresh') == '1':
         messages.success(request, 'Fetched the latest version from GitHub.')
@@ -152,10 +220,12 @@ def start_draft(request, owner, name):
     sections = [s for s in request.POST.getlist('sections') if s in dict(all_sections)]
     instructions = request.POST.get('instructions', '')[:4000]
     engine, is_offline = _engine()
+    if not is_offline and _quota_exceeded(request, cost=2):
+        return redirect('repo_detail', owner=owner, name=name)
     try:
         analysis = _as_dict(engine.analyze(repo.context, repo.original_readme, template, sections, instructions))
     except ai.AIError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _public_error(request, exc))
         return redirect('repo_detail', owner=owner, name=name)
 
     questions = analysis.pop('questions', [])
@@ -170,7 +240,7 @@ def start_draft(request, owner, name):
     try:
         _write_version(draft, template)
     except ai.AIError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _public_error(request, exc))
         return redirect('repo_detail', owner=owner, name=name)
     return redirect('draft_detail', pk=draft.pk)
 
@@ -179,6 +249,10 @@ def start_draft(request, owner, name):
 def draft_questions(request, pk):
     draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk, owner=request.user)
     if request.method == 'POST':
+        if draft.status == ReadmeDraft.STATUS_READY and draft.versions.exists():
+            return redirect('draft_detail', pk=pk)  # already written (e.g. the form was submitted twice)
+        if not draft.offline and _quota_exceeded(request):
+            return redirect('draft_questions', pk=pk)
         skip = 'skip' in request.POST
         draft.answers = {q['key']: ('' if skip else request.POST.get(f"q_{q['key']}", '').strip()[:2000])
                          for q in draft.questions}
@@ -187,7 +261,7 @@ def draft_questions(request, pk):
         try:
             _write_version(draft, draft.template)
         except ai.AIError as exc:
-            messages.error(request, str(exc))
+            messages.error(request, _public_error(request, exc))
             return redirect('draft_questions', pk=pk)
         return redirect('draft_detail', pk=pk)
     return render(request, 'core/questions.html', {
@@ -219,12 +293,13 @@ def draft_detail(request, pk):
         base_label = 'Original README' if repo.original_readme else 'Original (no README)'
 
     rows, stats = side_by_side_diff(base_content, current.content)
+    split_rows = collapse_equal(rows)
     return render(request, 'core/draft_detail.html', {
         'draft': draft, 'repo': repo, 'versions': versions, 'current': current,
         'base_param': base_param, 'base_label': base_label, 'base_content': base_content,
         'base_html': render_markdown(base_content, repo.full_name, repo.default_branch),
         'new_html': render_markdown(current.content, repo.full_name, repo.default_branch),
-        'diff_rows': collapse_equal(rows), 'stats': stats,
+        'diff_rows': split_rows, 'unified_rows': unified_rows(split_rows), 'stats': stats,
         'templates': options_for(repo.context.get('kind'))[0], 'template': TEMPLATES[current.template],
         'is_profile': repo.context.get('kind') in PROFILE_KINDS,
         'answered': [(q, draft.answers.get(q['key'], '')) for q in draft.questions],
@@ -244,10 +319,12 @@ def refine_draft(request, pk):
     if not change:
         messages.error(request, 'Describe the change you want.')
         return redirect(f'/draft/{pk}/?v={base.number}')
+    if _quota_exceeded(request):
+        return redirect(f'/draft/{pk}/?v={base.number}')
     try:
         v = _write_version(draft, base.template, change_request=change, base_content=base.content)
     except ai.AIError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _public_error(request, exc))
         return redirect(f'/draft/{pk}/?v={base.number}')
     messages.success(request, f'Version {v.number} created from your change request.')
     return redirect(f'/draft/{pk}/?v={v.number}&base={base.number}&tab=changes')
@@ -262,10 +339,12 @@ def retemplate_draft(request, pk):
         messages.error(request, 'Unknown template.')
         return redirect('draft_detail', pk=pk)
     prev = draft.latest
+    if not draft.offline and _quota_exceeded(request):
+        return redirect('draft_detail', pk=pk)
     try:
         v = _write_version(draft, template)
     except ai.AIError as exc:
-        messages.error(request, str(exc))
+        messages.error(request, _public_error(request, exc))
         return redirect('draft_detail', pk=pk)
     messages.success(request, f"Version {v.number} rewritten in the {TEMPLATES[template]['name']} template.")
     return redirect(f'/draft/{pk}/?v={v.number}&base={prev.number}&tab=output')
@@ -295,6 +374,10 @@ def signup(request):
     if request.user.is_authenticated:
         return redirect('home')
     form = SignupForm(request.POST or None)
+    if request.method == 'POST':
+        allowed, wait = ratelimit.hit('signup', ratelimit.client_ip(request), settings.SIGNUPS_PER_HOUR, 3600)
+        if not allowed:
+            return render(request, 'registration/signup.html', {'form': form, 'throttled': True}, status=429)
     if request.method == 'POST' and form.is_valid():
         user = form.save()
         # Drafts made before accounts existed belong to nobody: give them to the first account.
@@ -330,3 +413,59 @@ def account(request):
         'version_count': ReadmeVersion.objects.filter(draft__owner=request.user).count(),
         'repo_count': drafts.values('repo').distinct().count(),
     })
+
+
+@login_required
+def delete_account(request):
+    """Permanently delete the signed-in user's account, drafts and versions (password required)."""
+    error = ''
+    if request.method == 'POST':
+        if not request.user.check_password(request.POST.get('password', '')):
+            error = 'That password is not correct.'
+        elif request.POST.get('confirm', '').strip().lower() != request.user.username.lower():
+            error = 'Type your username exactly to confirm.'
+        else:
+            user = request.user
+            log.info('Account %s deleted by its owner', user.pk)
+            logout(request)
+            user.delete()  # drafts and versions are deleted with it (on_delete=CASCADE)
+            messages.success(request, 'Your account and all your drafts were permanently deleted.')
+            return redirect('home')
+    drafts = ReadmeDraft.objects.filter(owner=request.user)
+    return render(request, 'registration/delete_account.html', {
+        'error': error, 'draft_count': drafts.count(),
+        'version_count': ReadmeVersion.objects.filter(draft__owner=request.user).count(),
+    }, status=400 if error else 200)
+
+
+def legal_page(request, page):
+    return render(request, f'legal/{page}.html', {
+        'operator': settings.SITE_OPERATOR, 'contact_email': settings.CONTACT_EMAIL,
+        'jurisdiction': settings.LEGAL_JURISDICTION, 'updated': settings.LEGAL_UPDATED,
+        'ai_actions_per_hour': settings.AI_ACTIONS_PER_HOUR,
+    })
+
+
+class LoginView(auth_views.LoginView):
+    """Django's login with a cap on attempts per IP address (slows down password guessing)."""
+    authentication_form = LoginForm
+    redirect_authenticated_user = True
+
+    def post(self, request, *args, **kwargs):
+        allowed, wait = ratelimit.hit('login', ratelimit.client_ip(request), settings.LOGIN_ATTEMPTS_PER_15_MIN, 900)
+        if not allowed:
+            form = self.get_form()
+            form.errors.clear()
+            return self.render_to_response(self.get_context_data(form=form, throttled=max(1, round(wait / 60))),
+                                           status=429)
+        return super().post(request, *args, **kwargs)
+
+
+# ---- SEO -------------------------------------------------------------------------------
+
+def robots_txt(request):
+    base = settings.SITE_URL or request.build_absolute_uri('/').rstrip('/')
+    lines = ['User-agent: *', 'Allow: /$', 'Allow: /signup/', 'Allow: /static/',
+             'Disallow: /r/', 'Disallow: /u/', 'Disallow: /draft/', 'Disallow: /account/', 'Disallow: /admin/',
+             'Disallow: /password-reset/', '', f'Sitemap: {base}/sitemap.xml', '']
+    return HttpResponse('\n'.join(lines), content_type='text/plain')

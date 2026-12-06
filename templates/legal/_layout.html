@@ -1,0 +1,26 @@
+{% extends 'base.html' %}
+{% block robots %}index, follow{% endblock %}
+{% block content %}
+<div class="legal">
+  <aside class="legal-toc" aria-label="On this page">
+    <p class="legal-toc-title">On this page</p>
+    <ol>{% block toc %}{% endblock %}</ol>
+    <p class="legal-switch">{% block other %}{% endblock %}</p>
+  </aside>
+  <article class="legal-body">
+    {% if not contact_email and user.is_staff %}
+      <div class="note warn"><b>Before launch:</b> set <code>CONTACT_EMAIL</code>, <code>SITE_OPERATOR</code> and
+        <code>LEGAL_JURISDICTION</code> in the environment. Only staff see this notice.</div>
+    {% endif %}
+    <header>
+      <h1>{% block heading %}{% endblock %}</h1>
+      <p class="muted">Last updated: {{ updated }}</p>
+    </header>
+    {% block body %}{% endblock %}
+    <section id="contact">
+      <h2>Contact</h2>
+      <p>Questions about this page or your data? {% if contact_email %}Email <a href="mailto:{{ contact_email }}">{{ contact_email }}</a>.{% else %}Contact {{ operator }}, the operator of this website.{% endif %}</p>
+    </section>
+  </article>
+</div>
+{% endblock %}

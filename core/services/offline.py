@@ -213,7 +213,7 @@ def generate(context, original_readme, template_key, sections, instructions, ana
                 for r in context['top_repos'][:5]] + ['']
     if 'github_stats' in sections:
         out += ['## GitHub stats', '',
-                f'![GitHub stats](https://github-readme-stats.vercel.app/api?username={login}&show_icons=true&hide_border=true)', '']
+                f'![GitHub stats](https://github-profile-summary-cards.vercel.app/api/cards/stats?username={login}&theme=github)', '']
     if original_readme:
         out += ['<!-- Your previous profile README is kept below. Add Groq or NVIDIA keys for a full rewrite. -->',
                 '', original_readme.strip(), '']

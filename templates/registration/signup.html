@@ -1,23 +1,30 @@
 {% extends 'base.html' %}
-{% load ui %}
-{% block title %}Sign up{% endblock %}
+{% load static %}
+{% block title %}Create your free account{% endblock %}
+{% block description %}Create a free RepoDoc account and generate a professional README.md for any public GitHub repository, or a GitHub profile README, in minutes.{% endblock %}
+{% block robots %}index, follow{% endblock %}
 {% block content %}
 <div class="auth">
-  <div class="auth-mark">{% icon 'book' 40 %}</div>
+  <div class="auth-mark"><img src="{% static 'img/favicon.svg' %}" alt="" width="48" height="48"></div>
   <h1 class="auth-title">Create your RepoDoc account</h1>
+  <p class="muted small" style="text-align:center;margin-top:-8px">Free. Write READMEs for any public GitHub repository.</p>
 
-  {% if form.non_field_errors %}
-    <div class="flash flash-error auth-flash">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
+  {% if throttled %}
+    <div class="flash flash-error auth-flash" role="alert">Too many sign-ups from your network. Please try again later.</div>
+  {% elif form.non_field_errors %}
+    <div class="flash flash-error auth-flash" role="alert">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
   {% endif %}
 
-  <form method="post" class="auth-box">
+  <form method="post" class="auth-box" novalidate>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ request.GET.next }}">
     {% include 'registration/_field.html' with field=form.username %}
     {% include 'registration/_field.html' with field=form.email %}
     {% include 'registration/_field.html' with field=form.password1 %}
     {% include 'registration/_field.html' with field=form.password2 %}
-    <button class="btn btn-primary btn-block">Create account</button>
+    <button type="submit" class="btn btn-primary btn-block">Create account</button>
+    <p class="field-help" style="margin-top:12px;text-align:center">By creating an account, you agree to the
+      <a href="{% url 'terms' %}" target="_blank">Terms of Service</a> and the <a href="{% url 'privacy' %}" target="_blank">Privacy Policy</a>.</p>
   </form>
 
   <div class="auth-callout">Already have an account? <a href="{% url 'login' %}">Sign in</a>.</div>

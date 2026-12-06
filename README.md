@@ -21,6 +21,7 @@ Markdown code**, and a **line-by-line diff**.
 - **7 README preview themes**: GitHub Light/Dark, Dracula, Nord, Solarized, Paper, Terminal
 - **Two providers, balanced**: Groq (`gpt-oss-120b`) and NVIDIA (`nemotron-3-ultra-550b-a55b`) take turns; a rate-limited one cools down and the other takes over
 - **Download** `README.md` or copy the Markdown
+- **Public-ready**: landing page with SEO copy and structured data, Privacy Policy and Terms, self-service account deletion, password reset, AI usage limits, mobile layout with unified diffs
 - **Accounts**: sign up with username, email and password; sign in with either. Every user sees only their own drafts
 - **PostgreSQL** storage (SQLite fallback for quick local use)
 - **Offline mode**: works without API keys using a metadata-based template writer
@@ -55,6 +56,30 @@ before accounts existed. For the admin site (`/admin/`), run `python manage.py c
    ```
 
 Without `DATABASE_URL`, RepoDoc uses `db.sqlite3`.
+
+### Deploying to production
+
+1. Set these in the server's environment: `DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,
+   `SITE_URL`, `DATABASE_URL`, your AI keys, and `EMAIL_HOST` settings for password-reset emails.
+   For the Privacy Policy and Terms, also set `SITE_OPERATOR`, `CONTACT_EMAIL` and `LEGAL_JURISDICTION`,
+   and have the pages reviewed by someone qualified for your country.
+2. Run once per release:
+   ```bash
+   pip install -r requirements.txt
+   python manage.py migrate
+   python manage.py createcachetable      # rate-limit counters
+   python manage.py collectstatic --noinput
+   ```
+3. Start the app behind HTTPS (nginx, Caddy or your platform's proxy). README writing can take up to two minutes,
+   so give the web server a long timeout:
+   ```bash
+   gunicorn repodoc.wsgi --workers 3 --timeout 300
+   ```
+4. Check the configuration with `python manage.py check --deploy`.
+
+What production mode adds: HTTPS redirect and secure cookies, HSTS, compressed cache-busted static files (WhiteNoise),
+friendly error messages for visitors (details go to the server log), custom 404/500 pages, per-user AI limits,
+login and signup throttling, `robots.txt`, `sitemap.xml`, and noindex on every private page.
 
 ### Keys (`.env`)
 

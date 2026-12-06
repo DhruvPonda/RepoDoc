@@ -553,16 +553,20 @@ def profile_snapshot(context, original_readme=None, budget=16000):
     return '\n\n'.join(parts)
 
 
+SUMMARY_CARDS = 'https://github-profile-summary-cards.vercel.app/api/cards'
+
+
 def _widgets(login):
     """Known-good widget URLs. The model must use these instead of inventing image URLs."""
-    stats = 'https://github-readme-stats.vercel.app/api'
+    cards = SUMMARY_CARDS
     return f'''<widgets note="the only image services you may use; keep the username exactly {login}">
 Stats card (light/dark aware):
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="{stats}?username={login}&show_icons=true&hide_border=true&theme=github_dark">
-  <img alt="GitHub stats" src="{stats}?username={login}&show_icons=true&hide_border=true">
+  <source media="(prefers-color-scheme: dark)" srcset="{cards}/stats?username={login}&theme=github_dark">
+  <img alt="GitHub stats" src="{cards}/stats?username={login}&theme=github">
 </picture>
-Top languages card: {stats}/top-langs/?username={login}&layout=compact&hide_border=true  (dark: add &theme=github_dark)
+Top languages card (same <picture> pattern): {cards}/repos-per-language?username={login}&theme=github  (dark: &theme=github_dark)
+Most-used languages by commits: {cards}/most-commit-language?username={login}&theme=github  (dark: &theme=github_dark)
 Streak card: https://streak-stats.demolab.com?user={login}&hide_border=true  (dark: add &theme=dark)
 Skill icons row: https://skillicons.dev/icons?i=<comma-separated ids>&perline=8  (ids: {', '.join(sorted(SKILL_ICON_IDS))})
   For skills with no id above, use a shields.io badge: https://img.shields.io/badge/<Name>-<hexcolor>?style=flat&logo=<simpleicons-slug>&logoColor=white
@@ -746,7 +750,13 @@ def clean_profile_readme(md, login, evidence=None, sections=None):
     md = re.sub(r'<img\b[^>]*\bsrc=["\'](https://skillicons\.dev/icons\?[^"\']*)["\'][^>]*>',
                 lambda m: fix_image((re.search(r'\balt=["\']([^"\']*)', m.group(0)) or [None, ''])[1],
                                     m.group(1), m.group(0)), md)
-    md = re.sub(r'(github-readme-stats\.vercel\.app/api(?:/top-langs)?/?\?(?:[^"\')\s]*&)?username=)[^&"\')\s]+',
+    # github-readme-stats.vercel.app is unreliable (503s); models still reach for it from habit.
+    def to_summary_cards(m):
+        dark = re.search(r'theme=[^&"\')\s]*(dark|night|radical|dracula)', m.group(0), re.I)
+        card = 'repos-per-language' if m.group(1) else 'stats'
+        return f'{SUMMARY_CARDS}/{card}?username={login}&theme={"github_dark" if dark else "github"}'
+    md = re.sub(r'https://github-readme-stats\.vercel\.app/api(/top-langs)?/?\?[^"\')\s]*', to_summary_cards, md)
+    md = re.sub(r'(github-profile-summary-cards\.vercel\.app/api/cards/[a-z-]+\?(?:[^"\')\s]*&)?username=)[^&"\')\s]+',
                 rf'\g<1>{login}', md)
     md = re.sub(r'(streak-stats\.demolab\.com/?\?(?:[^"\')\s]*&)?user=)[^&"\')\s]+', rf'\g<1>{login}', md)
     md = re.sub(r'(komarev\.com/ghpvc/\?(?:[^"\')\s]*&)?username=)[^&"\')\s]+', rf'\g<1>{login}', md)

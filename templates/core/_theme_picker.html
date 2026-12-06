@@ -1,6 +1,6 @@
-<div class="theme-picker">
-  <span class="muted small" style="margin-right:4px">Preview theme</span>
+<div class="theme-picker" role="group" aria-label="README preview theme">
+  <span class="muted small" style="margin-right:4px">Preview</span>
   {% for key, label in preview_themes.items %}
-  <button type="button" class="swatch swatch-{{ key }}" data-md-theme="{{ key }}" title="{{ label }}">{{ label }}</button>
+  <button type="button" class="swatch swatch-{{ key }}" data-md-theme="{{ key }}" aria-pressed="false">{{ label }}</button>
   {% endfor %}
 </div>

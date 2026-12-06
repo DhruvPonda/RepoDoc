@@ -1,5 +1,6 @@
 from django.contrib.auth import get_user_model
-from django.test import TestCase
+from django.core.cache import cache
+from django.test import TestCase, override_settings
 from django.urls import reverse
 
 from .models import ReadmeDraft, ReadmeVersion, Repository
@@ -89,7 +90,7 @@ class AccessTests(TestCase):
             self.assertRedirects(resp, f"{reverse('login')}?next={url}", fetch_redirect_response=False)
 
     def test_home_is_public(self):
-        self.assertContains(self.client.get(reverse('home')), 'Sign up for free')
+        self.assertContains(self.client.get(reverse('home')), 'Get started free')
 
     def test_other_users_cannot_see_or_change_a_draft(self):
         self.client.force_login(self.bob)
@@ -143,10 +144,17 @@ class ProfileReadmeTests(TestCase):
         self.assertNotIn('Rust', out)
 
     def test_widgets_use_the_real_username(self):
-        out = self.clean('<img src="https://github-readme-stats.vercel.app/api?username=typo&show_icons=true">'
-                         '![s](https://streak-stats.demolab.com?user=other)')
-        self.assertIn('username=RealUser&show_icons', out)
+        out = self.clean('![s](https://streak-stats.demolab.com?user=other)'
+                         '![c](https://github-profile-summary-cards.vercel.app/api/cards/stats?username=typo&theme=github)')
         self.assertIn('user=RealUser', out)
+        self.assertIn('cards/stats?username=RealUser&theme=github', out)
+
+    def test_broken_stats_service_is_replaced(self):
+        out = self.clean('<img src="https://github-readme-stats.vercel.app/api?username=typo&show_icons=true">'
+                         '![l](https://github-readme-stats.vercel.app/api/top-langs/?username=x&theme=github_dark)')
+        self.assertNotIn('github-readme-stats.vercel.app', out)
+        self.assertIn('cards/stats?username=RealUser&theme=github"', out)
+        self.assertIn('cards/repos-per-language?username=RealUser&theme=github_dark', out)
 
     def test_visitor_counter_removed_unless_requested(self):
         md = '![v](https://komarev.com/ghpvc/?username=RealUser)'
@@ -157,3 +165,118 @@ class ProfileReadmeTests(TestCase):
         from .services.templates import options_for
         self.assertIn('profile_classic', options_for('profile')[0])
         self.assertNotIn('profile_classic', options_for('project')[0])
+
+
+@override_settings(AI_ACTIONS_PER_HOUR=2, LOGIN_ATTEMPTS_PER_15_MIN=3)
+class LaunchReadinessTests(TestCase):
+    """SEO plumbing, quotas, throttles and the public-facing error behaviour."""
+
+    def setUp(self):
+        cache.clear()
+        self.user = User.objects.create_user('erin', 'erin@example.com', 'Str0ng-pass-123')
+
+    def test_robots_and_sitemap(self):
+        robots = self.client.get('/robots.txt').content.decode()
+        self.assertIn('Disallow: /draft/', robots)
+        self.assertIn('Sitemap:', robots)
+        sitemap = self.client.get('/sitemap.xml').content.decode()
+        self.assertIn('<loc>', sitemap)
+        self.assertNotIn('/draft/', sitemap)
+
+    def test_landing_is_indexable_and_private_pages_are_not(self):
+        home = self.client.get(reverse('home')).content.decode()
+        self.assertIn('content="index, follow"', home)
+        self.assertIn('application/ld+json', home)
+        self.assertIn('og:image', home)
+        self.client.force_login(self.user)
+        draft = make_draft(self.user)
+        page = self.client.get(reverse('draft_detail', args=[draft.pk])).content.decode()
+        self.assertIn('content="noindex, nofollow"', page)
+
+    def test_ai_quota_blocks_extra_actions(self):
+        from . import ratelimit
+        self.client.force_login(self.user)
+        request = self.client.get(reverse('home')).wsgi_request
+        self.assertEqual([ratelimit.ai_action_allowed(request)[0] for _ in range(3)], [True, True, False])
+        self.assertEqual(ratelimit.ai_actions_left(self.user), 0)
+
+    def test_change_request_respects_quota(self):
+        self.client.force_login(self.user)
+        draft = make_draft(self.user)
+        cache.set(f'rl:ai:{self.user.pk}:{int(__import__("time").time()) // 3600 * 3600}', 99, 3600)
+        resp = self.client.post(reverse('refine_draft', args=[draft.pk]), {'change_request': 'shorter'}, follow=True)
+        self.assertContains(resp, 'AI actions for this hour')
+        self.assertEqual(draft.versions.count(), 1)
+
+    def test_answering_questions_twice_does_not_write_twice(self):
+        self.client.force_login(self.user)
+        draft = make_draft(self.user)  # already has a version and is ready
+        resp = self.client.post(reverse('draft_questions', args=[draft.pk]), {})
+        self.assertRedirects(resp, reverse('draft_detail', args=[draft.pk]))
+        self.assertEqual(draft.versions.count(), 1)
+
+    def test_login_attempts_are_limited(self):
+        for _ in range(3):
+            self.client.post(reverse('login'), {'username': 'erin', 'password': 'wrong'})
+        resp = self.client.post(reverse('login'), {'username': 'erin', 'password': 'Str0ng-pass-123'})
+        self.assertEqual(resp.status_code, 429)
+        self.assertContains(resp, 'Too many sign-in attempts', status_code=429)
+
+    def test_password_reset_sends_email(self):
+        from django.core import mail
+        resp = self.client.post(reverse('password_reset'), {'email': 'ERIN@example.com'})
+        self.assertRedirects(resp, reverse('password_reset_done'))
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('/password-reset/', mail.outbox[0].body)
+
+    @override_settings(DEBUG=False)
+    def test_visitors_get_friendly_errors_without_server_details(self):
+        from .services import github
+        from .views import _public_error
+        request = self.client.get(reverse('home')).wsgi_request
+        request.user = self.user
+        msg = _public_error(request, github.GitHubError('GitHub rate limit reached. Add a GITHUB_TOKEN to your .env file.'))
+        self.assertNotIn('.env', msg)
+        self.assertIn('try again', msg)
+
+    def test_unknown_page_uses_custom_404(self):
+        with self.settings(DEBUG=False):
+            resp = self.client.get('/no-such-page/')
+        self.assertContains(resp, "couldn't find that page", status_code=404)
+
+
+class LegalAndAccountDeletionTests(TestCase):
+    def setUp(self):
+        self.user = User.objects.create_user('fay', 'fay@example.com', 'Str0ng-pass-123')
+
+    def test_legal_pages_are_public_indexable_and_linked(self):
+        for name in ('privacy', 'terms'):
+            resp = self.client.get(reverse(name))
+            self.assertEqual(resp.status_code, 200)
+            self.assertContains(resp, 'content="index, follow"')
+            self.assertContains(resp, 'id="contact"')
+        self.assertIn('/privacy/', self.client.get('/sitemap.xml').content.decode())
+        signup = self.client.get(reverse('signup')).content.decode()
+        self.assertIn(reverse('terms'), signup)
+        self.assertIn(reverse('privacy'), signup)
+
+    @override_settings(CONTACT_EMAIL='privacy@repodoc.test', LEGAL_JURISDICTION='India')
+    def test_legal_pages_use_configured_contact_and_law(self):
+        self.assertContains(self.client.get(reverse('privacy')), 'mailto:privacy@repodoc.test')
+        self.assertContains(self.client.get(reverse('terms')), 'governed by the laws of India')
+
+    def test_delete_account_needs_password_and_username(self):
+        self.client.force_login(self.user)
+        draft = make_draft(self.user)
+        resp = self.client.post(reverse('delete_account'), {'confirm': 'fay', 'password': 'wrong'})
+        self.assertEqual(resp.status_code, 400)
+        resp = self.client.post(reverse('delete_account'), {'confirm': 'someone', 'password': 'Str0ng-pass-123'})
+        self.assertEqual(resp.status_code, 400)
+        self.assertTrue(User.objects.filter(pk=self.user.pk).exists())
+
+        resp = self.client.post(reverse('delete_account'), {'confirm': 'FAY', 'password': 'Str0ng-pass-123'})
+        self.assertRedirects(resp, reverse('home'))
+        self.assertFalse(User.objects.filter(pk=self.user.pk).exists())
+        self.assertFalse(ReadmeDraft.objects.filter(pk=draft.pk).exists())
+        self.assertFalse(ReadmeVersion.objects.filter(draft_id=draft.pk).exists())
+        self.assertNotIn('_auth_user_id', self.client.session)  # signed out

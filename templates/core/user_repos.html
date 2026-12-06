@@ -1,27 +1,29 @@
 {% extends 'base.html' %}
 {% load ui %}
-{% block title %}{{ gh_user.login }}{% endblock %}
+{% block title %}{{ gh_user.name|default:gh_user.login }} ({{ gh_user.login }}){% endblock %}
 {% block content %}
 <div class="profile-layout">
   <aside>
-    <img src="{{ gh_user.avatar_url }}" alt="" class="avatar">
+    <img src="{{ gh_user.avatar_url }}&s=520" alt="{{ gh_user.login }}'s avatar" class="avatar" width="260" height="260">
     <h1 class="profile-name">{{ gh_user.name|default:gh_user.login }}</h1>
     <p class="profile-login">{{ gh_user.login }}</p>
     {% if gh_user.bio %}<p>{{ gh_user.bio }}</p>{% endif %}
     <a class="btn btn-block" href="{{ gh_user.html_url }}" target="_blank" rel="noopener">{% icon 'link' %} View on GitHub</a>
     <ul class="sidebar-list" style="margin-top:16px">
-      <li>{% icon 'repo' %} <b style="color:var(--fg)">{{ gh_user.public_repos }}</b> repositories</li>
-      <li>{% icon 'star' %} <b style="color:var(--fg)">{{ gh_user.followers }}</b> followers · <b style="color:var(--fg)">{{ gh_user.following }}</b> following</li>
-      {% if gh_user.location %}<li>{{ gh_user.location }}</li>{% endif %}
+      <li>{% icon 'repo' %} <b style="color:var(--fg)">{{ gh_user.public_repos }}</b> public repositor{{ gh_user.public_repos|pluralize:"y,ies" }}</li>
+      <li>{% icon 'eye' %} <b style="color:var(--fg)">{{ gh_user.followers }}</b> follower{{ gh_user.followers|pluralize }} · <b style="color:var(--fg)">{{ gh_user.following }}</b> following</li>
+      {% if gh_user.location %}<li>{% icon 'link' %} {{ gh_user.location }}</li>{% endif %}
     </ul>
   </aside>
 
-  <section>
-    <nav class="UnderlineNav" style="margin-bottom:16px">
-      <span class="UnderlineNav-item active">{% icon 'repo' %} Repositories <span class="Counter">{{ repos|length }}</span></span>
+  <section aria-labelledby="repos-h">
+    <nav class="UnderlineNav" style="margin-bottom:16px" aria-label="Sections">
+      <span class="UnderlineNav-item active" id="repos-h">{% icon 'repo' %} Repositories <span class="Counter" id="repo-count">{{ repos|length }}</span></span>
     </nav>
-    <div class="filters">
-      <input id="repo-filter" type="search" placeholder="Find a repository…">
+    <div class="filters" role="search">
+      <label for="repo-filter" class="sr-only">Find a repository</label>
+      <input id="repo-filter" type="search" placeholder="Find a repository…" autocomplete="off">
+      <label for="lang-filter" class="sr-only">Language</label>
       <select id="lang-filter">
         <option value="">Language: All</option>
         {% for l in languages %}<option value="{{ l }}">{{ l }}</option>{% endfor %}
@@ -31,13 +33,14 @@
 
     <div id="repo-grid">
       {% for r in repos %}
-      <div class="repo-list-item" data-name="{{ r.name|lower }} {{ r.description|default:''|lower }}"
+      {% with profile=r.name|lower == r.owner.login|lower %}
+      <article class="repo-list-item" data-name="{{ r.name|lower }} {{ r.description|default:''|lower }}"
            data-lang="{{ r.language|default:'' }}" data-fork="{{ r.fork|yesno:'1,0' }}">
         <div>
           <h3><a href="{% url 'repo_detail' r.owner.login r.name %}" data-loading="Fetching {{ r.name }}…">{{ r.name }}</a>
-            <span class="Label">{% if r.private %}Private{% else %}Public{% endif %}</span>
+            {% if profile %}<span class="Label Label--accent">Profile README</span>{% endif %}
             {% if r.fork %}<span class="Label">Fork</span>{% endif %}{% if r.archived %}<span class="Label Label--attention">Archived</span>{% endif %}</h3>
-          {% if r.description %}<p>{{ r.description }}</p>{% endif %}
+          {% if r.description %}<p>{{ r.description }}</p>{% elif profile %}<p>Shown at the top of github.com/{{ r.owner.login }}.</p>{% endif %}
           <div class="repo-meta">
             {% if r.language %}<span>{% lang_dot r.language %} {{ r.language }}</span>{% endif %}
             {% if r.stargazers_count %}<span>{% icon 'star' %} {{ r.stargazers_count }}</span>{% endif %}
@@ -46,8 +49,9 @@
             <span>Updated {{ r.pushed_at|slice:":10" }}</span>
           </div>
         </div>
-        <div><a class="btn btn-sm" href="{% url 'repo_detail' r.owner.login r.name %}" data-loading="Fetching {{ r.name }}…">{% icon 'sparkle' %} README</a></div>
-      </div>
+        <div><a class="btn btn-sm" href="{% url 'repo_detail' r.owner.login r.name %}" data-loading="Fetching {{ r.name }}…">{% icon 'sparkle' %} Write README</a></div>
+      </article>
+      {% endwith %}
       {% empty %}
       <div class="blankslate"><h3>No public repositories</h3></div>
       {% endfor %}

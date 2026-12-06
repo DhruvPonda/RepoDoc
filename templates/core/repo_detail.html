@@ -1,48 +1,52 @@
 {% extends 'base.html' %}
 {% load ui %}
 {% block title %}{{ repo.full_name }}{% endblock %}
-{% block container_class %}container-lg{% endblock %}
+{% block main_class %}container container-lg{% endblock %}
 {% block content %}
 <div class="repohead">
-  <nav class="crumbs">{% icon 'repo' %}
-    <a href="{% url 'user_repos' repo.owner %}">{{ repo.owner }}</a><span class="sep">/</span>
-    <strong><a href="{% url 'repo_detail' repo.owner repo.name %}">{{ repo.name }}</a></strong>
-    <span class="Label">Public</span>
-  </nav>
+  <div>
+    <nav class="crumbs" aria-label="Breadcrumb" style="margin-bottom:6px">{% icon 'repo' %}
+      <a href="{% url 'user_repos' repo.owner %}">{{ repo.owner }}</a><span class="sep" aria-hidden="true">/</span>
+      <strong><a href="{% url 'repo_detail' repo.owner repo.name %}" aria-current="page">{{ repo.name }}</a></strong>
+      {% if is_profile %}<span class="Label Label--accent">Profile README</span>{% else %}<span class="Label">Public</span>{% endif %}
+    </nav>
+    <div class="repo-stats">
+      <span>{% icon 'star' %} <b>{{ repo.stars }}</b> stars</span>
+      <span>{% icon 'fork' %} <b>{{ repo.forks }}</b> forks</span>
+      {% if repo.language %}<span>{% lang_dot repo.language %} {{ repo.language }}</span>{% endif %}
+    </div>
+  </div>
   <div class="btn-row">
     <a class="btn btn-sm" href="?refresh=1" data-loading="Re-fetching from GitHub…">{% icon 'sync' %} Refresh</a>
     <a class="btn btn-sm" href="{{ repo.html_url }}" target="_blank" rel="noopener">{% icon 'link' %} Open on GitHub</a>
-    <span class="btn btn-sm" style="cursor:default">{% icon 'star' %} Star <span class="Counter">{{ repo.stars }}</span></span>
-    <span class="btn btn-sm" style="cursor:default">{% icon 'fork' %} Fork <span class="Counter">{{ repo.forks }}</span></span>
   </div>
 </div>
 
-<div class="layout layout-wide-side">
+<div class="layout layout-wide-side gen-first">
   <div>
     <div class="Box readme-box">
-      <div class="Box-header">
-        <nav class="UnderlineNav" data-tabs="orig">
-          <button class="UnderlineNav-item active" data-tab="orig-output">{% icon 'book' %} README</button>
-          <button class="UnderlineNav-item" data-tab="orig-code">{% icon 'code' %} Code</button>
-          <button class="UnderlineNav-item" data-tab="orig-files">{% icon 'file' %} {% if is_profile %}Repositories read <span class="Counter">{{ repo.context.top_repos|length }}</span>{% else %}Files analyzed <span class="Counter">{{ repo.context.key_files|length }}</span>{% endif %}</button>
+      <div class="Box-header Box-header--tabs">
+        <nav class="UnderlineNav" data-tabs="orig" role="tablist" aria-label="Current README">
+          <button type="button" role="tab" class="UnderlineNav-item active" data-tab="orig-output" aria-controls="orig-output">{% icon 'book' %} README</button>
+          <button type="button" role="tab" class="UnderlineNav-item" data-tab="orig-code" aria-controls="orig-code">{% icon 'code' %} Code</button>
+          <button type="button" role="tab" class="UnderlineNav-item" data-tab="orig-files" aria-controls="orig-files">{% icon 'file' %} {% if is_profile %}Repositories read <span class="Counter">{{ repo.context.top_repos|length }}</span>{% else %}Files read <span class="Counter">{{ repo.context.key_files|length }}</span>{% endif %}</button>
         </nav>
-        {% if repo.readme_path %}<span class="muted small">{{ repo.readme_path }}</span>{% endif %}
+        {% if repo.readme_path %}<span class="muted small hide-sm">{{ repo.readme_path }}</span>{% endif %}
       </div>
-      <div class="tab-pane active" id="orig-output">
+      <section class="tab-pane active" id="orig-output" role="tabpanel" aria-label="Rendered README">
         {% if repo.original_readme %}
           <div class="toolbar">{% include 'core/_theme_picker.html' %}</div>
           <article class="markdown-body md-preview">{{ readme_html|safe }}</article>
         {% else %}
-          <div class="blankslate">{% icon 'book' 32 %}<h3>This repository has no README yet</h3><p>Write one with the panel on the right.</p></div>
+          <div class="blankslate">{% icon 'book' 32 %}<h3>This repository has no README yet</h3><p>Write one with the README writer.</p></div>
         {% endif %}
-      </div>
-      <div class="tab-pane" id="orig-code">
+      </section>
+      <section class="tab-pane" id="orig-code" role="tabpanel" aria-label="README Markdown">
         <pre class="code-view" style="border:none;border-radius:0 0 6px 6px">{{ repo.original_readme|default:"(empty)" }}</pre>
-      </div>
-      <div class="tab-pane" id="orig-files">
-        <p class="muted small" style="padding:8px 16px;margin:0">These files are sent to the AI along with the file tree
-          ({{ repo.context.tree|length }} of {{ repo.context.tree_total }} paths). Large ones are trimmed to fit Groq's token limit.</p>
+      </section>
+      <section class="tab-pane" id="orig-files" role="tabpanel" aria-label="What RepoDoc reads">
         {% if is_profile %}
+          <p class="muted small" style="padding:8px 16px;margin:0">For a profile README, RepoDoc reads your GitHub profile and the start of each of these repositories' READMEs.</p>
           {% for r in repo.context.top_repos %}
             <details class="file-peek"><summary>{% icon 'repo' %} <code>{{ r.name }}</code>
               {% if r.language %}<span class="Label">{{ r.language }}</span>{% endif %}</summary>
@@ -51,38 +55,37 @@
 {{ r.readme_excerpt|default:"(no README)" }}</pre></details>
           {% empty %}<div class="blankslate">No public repositories found.</div>{% endfor %}
         {% else %}
-        {% for path, text in repo.context.key_files.items %}
-          <details class="file-peek"><summary>{% icon 'file' %} <code>{{ path }}</code></summary><pre class="code-view">{{ text }}</pre></details>
-        {% empty %}<div class="blankslate">No key files detected.</div>{% endfor %}
+          <p class="muted small" style="padding:8px 16px;margin:0">RepoDoc reads these files plus the file tree ({{ repo.context.tree|length }} of {{ repo.context.tree_total }} paths). Long files are shortened.</p>
+          {% for path, text in repo.context.key_files.items %}
+            <details class="file-peek"><summary>{% icon 'file' %} <code>{{ path }}</code></summary><pre class="code-view">{{ text }}</pre></details>
+          {% empty %}<div class="blankslate">No key files detected.</div>{% endfor %}
         {% endif %}
-      </div>
+      </section>
     </div>
   </div>
 
-  <aside class="sidebar sticky-side">
-    <div class="sidebar-section">
+  <aside class="sidebar sticky-side" aria-label="Repository details and README writer">
+    <section class="sidebar-section">
       <h2>About</h2>
       <p class="about">{{ repo.description|default:"No description, website, or topics provided." }}</p>
-      {% if repo.context.homepage %}<p><a href="{{ repo.context.homepage }}" target="_blank" rel="noopener">{% icon 'link' %} {{ repo.context.homepage }}</a></p>{% endif %}
+      {% if repo.context.homepage %}<p><a href="{{ repo.context.homepage }}" target="_blank" rel="noopener nofollow">{% icon 'link' %} {{ repo.context.homepage }}</a></p>{% endif %}
       {% if repo.context.topics %}<div class="chips">{% for t in repo.context.topics %}<span class="topic">{{ t }}</span>{% endfor %}</div>{% endif %}
       <ul class="sidebar-list">
         {% if repo.context.license %}<li>{% icon 'law' %} {{ repo.context.license }} license</li>{% endif %}
-        <li>{% icon 'star' %} <b style="color:var(--fg)">{{ repo.stars }}</b> stars</li>
-        <li>{% icon 'fork' %} <b style="color:var(--fg)">{{ repo.forks }}</b> forks</li>
         <li>{% icon 'file' %} {{ repo.context.tree_total }} files · fetched {{ repo.fetched_at|timesince }} ago</li>
       </ul>
-    </div>
+    </section>
     {% if languages %}
-    <div class="sidebar-section">
+    <section class="sidebar-section">
       <h2>Languages</h2>
-      <div class="lang-bar">{% for l, pct in languages %}<span style="flex:{{ pct }};background:{{ l|lang_color }}" title="{{ l }} {{ pct }}%"></span>{% endfor %}</div>
+      <div class="lang-bar" role="img" aria-label="Languages: {% for l, pct in languages|slice:':5' %}{{ l }} {{ pct }}%{% if not forloop.last %}, {% endif %}{% endfor %}">{% for l, pct in languages %}<span style="flex:{{ pct }};background:{{ l|lang_color }}" title="{{ l }} {{ pct }}%"></span>{% endfor %}</div>
       <ul class="lang-legend">{% for l, pct in languages|slice:":8" %}<li>{% lang_dot l %} <b>{{ l }}</b> <span>{{ pct }}%</span></li>{% endfor %}</ul>
-    </div>
+    </section>
     {% endif %}
 
-    <div class="sidebar-section">
+    <section class="sidebar-section" id="writer">
       <div class="Box">
-        <div class="Box-header"><h3 class="Box-title">{% icon 'sparkle' %} Write a new {% if is_profile %}profile {% endif %}README</h3></div>
+        <div class="Box-header"><h2 class="Box-title">{% icon 'sparkle' %} Write a new {% if is_profile %}profile {% endif %}README</h2></div>
         <div class="Box-body">
           {% if is_profile %}
           <div class="note">{% icon 'sparkle' %} <b>Profile README detected.</b> GitHub shows this on
@@ -90,53 +93,54 @@
             so RepoDoc writes about {% if kind == 'org_profile' %}the organization{% else %}you{% endif %}, using your
             GitHub profile and your {{ repo.context.top_repos|length }} most notable repositories.</div>
           {% endif %}
-          {% if offline %}
+          {% if offline and show_ai_status %}
           <div class="note warn">Offline mode: no AI keys found, so the README is built from repository metadata only.
-            Add <code>GROQ_API_KEY_1</code> or <code>NVIDIA_API_KEY</code> to <code>.env</code> for code-aware writing.</div>
+            Add <code>GROQ_API_KEY_1</code> or <code>NVIDIA_API_KEY</code> to <code>.env</code>.</div>
           {% endif %}
           <form method="post" action="{% url 'start_draft' repo.owner repo.name %}" data-loading="Analyzing {{ repo.name }}…">
             {% csrf_token %}
-            <div class="form-group">
-              <label class="form-label">Template</label>
+            <fieldset class="form-group plain">
+              <legend class="form-label">Template</legend>
               <div class="template-grid compact">
                 {% for key, t in templates.items %}
                 <label class="template-card selectable">
                   <input type="radio" name="template" value="{{ key }}" {% if key == default_template %}checked{% endif %}>
-                  <div class="t-icon">{{ t.icon }}</div><h4>{{ t.name }}</h4><p>{{ t.tagline }}</p>
+                  <div class="t-icon" aria-hidden="true">{{ t.icon }}</div><h3>{{ t.name }}</h3><p>{{ t.tagline }}</p>
                 </label>
                 {% endfor %}
               </div>
-            </div>
-            <div class="form-group">
-              <label class="form-label">Sections</label>
+            </fieldset>
+            <fieldset class="form-group plain">
+              <legend class="form-label">Sections</legend>
               <div class="chips">
                 {% for key, label in sections %}
                 <label class="chip"><input type="checkbox" name="sections" value="{{ key }}" {% if key in default_sections %}checked{% endif %}>{{ label }}</label>
                 {% endfor %}
               </div>
-            </div>
+            </fieldset>
             <div class="form-group">
               <label class="form-label" for="instructions">Your requirements <span class="muted small" style="font-weight:400">(optional)</span></label>
-              <textarea id="instructions" name="instructions" rows="4" placeholder="e.g. Target beginners. Mention it's my final-year project. Add a section about the API endpoints."></textarea>
+              <textarea id="instructions" name="instructions" rows="4" maxlength="4000" placeholder="{% if is_profile %}e.g. I'm looking for ML internships. Keep it short and recruiter-friendly.{% else %}e.g. Target beginners. Mention it's my final-year project. Add a section about the API endpoints.{% endif %}"></textarea>
             </div>
-            <button class="btn btn-primary btn-block">{% icon 'sparkle' %} Analyze &amp; generate</button>
+            <button type="submit" class="btn btn-primary btn-block">{% icon 'sparkle' %} Analyze &amp; generate</button>
+            {% if ai_actions_left is not None and not offline %}<p class="form-hint">Uses 2 of your {{ ai_actions_left }} remaining AI actions this hour.</p>{% endif %}
           </form>
         </div>
       </div>
-    </div>
+    </section>
 
     {% if drafts %}
-    <div class="sidebar-section">
+    <section class="sidebar-section">
       <div class="Box">
-        <div class="Box-header"><h3 class="Box-title">{% icon 'history' %} Previous drafts</h3></div>
+        <div class="Box-header"><h2 class="Box-title">{% icon 'history' %} Previous drafts</h2></div>
         {% for d in drafts %}
           <a class="Box-row" href="{% url 'draft_detail' d.pk %}">
-            <span>{{ d.created_at|date:"M d, H:i" }} <span class="Label">{{ d.template }}</span></span>
+            <span class="row-main">{{ d.created_at|date:"M d, H:i" }} <span class="Label">{{ d.template }}</span></span>
             <span class="muted small">{% if d.status == 'questions' %}<span class="Label Label--attention">needs answers</span>{% else %}{{ d.versions.count }} version{{ d.versions.count|pluralize }}{% endif %}</span>
           </a>
         {% endfor %}
       </div>
-    </div>
+    </section>
     {% endif %}
   </aside>
 </div>

@@ -1,23 +1,30 @@
 {% extends 'base.html' %}
-{% load ui %}
+{% load static %}
 {% block title %}Sign in{% endblock %}
+{% block description %}Sign in to RepoDoc, the AI README generator for GitHub repositories and profile READMEs.{% endblock %}
 {% block content %}
 <div class="auth">
-  <div class="auth-mark">{% icon 'book' 40 %}</div>
+  <div class="auth-mark"><img src="{% static 'img/favicon.svg' %}" alt="" width="48" height="48"></div>
   <h1 class="auth-title">Sign in to RepoDoc</h1>
 
-  {% if form.non_field_errors %}
-    <div class="flash flash-error auth-flash">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
+  {% if throttled %}
+    <div class="flash flash-error auth-flash" role="alert">Too many sign-in attempts. Please wait about {{ throttled }} minute{{ throttled|pluralize }} and try again.</div>
+  {% elif form.non_field_errors %}
+    <div class="flash flash-error auth-flash" role="alert">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
   {% elif request.GET.next and not user.is_authenticated %}
     <div class="flash auth-flash">Sign in to continue.</div>
   {% endif %}
 
-  <form method="post" class="auth-box">
+  <form method="post" class="auth-box" novalidate>
     {% csrf_token %}
     <input type="hidden" name="next" value="{{ next }}">
     {% include 'registration/_field.html' with field=form.username %}
-    {% include 'registration/_field.html' with field=form.password %}
-    <button class="btn btn-primary btn-block">Sign in</button>
+    <div class="form-group">
+      <div class="label-row"><label class="form-label" for="{{ form.password.id_for_label }}">Password</label>
+        <a href="{% url 'password_reset' %}">Forgot password?</a></div>
+      {{ form.password }}
+    </div>
+    <button type="submit" class="btn btn-primary btn-block">Sign in</button>
   </form>
 
   <div class="auth-callout">New to RepoDoc? <a href="{% url 'signup' %}{% if next %}?next={{ next|urlencode }}{% endif %}">Create an account</a>.</div>
