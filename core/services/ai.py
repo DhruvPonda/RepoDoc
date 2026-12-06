@@ -92,7 +92,7 @@ def _build_targets():
             if j == 0:
                 primaries.append(t)
     for i, key in enumerate(settings.NVIDIA_API_KEYS, 1):
-        client = openai.OpenAI(api_key=key, base_url=settings.NVIDIA_BASE_URL, max_retries=0, timeout=300)
+        client = openai.OpenAI(api_key=key, base_url=settings.NVIDIA_BASE_URL, max_retries=0, timeout=settings.NVIDIA_TIMEOUT)
         label = 'NVIDIA key' if len(settings.NVIDIA_API_KEYS) == 1 else f'NVIDIA key {i}'
         t = dict(provider='nvidia', label=label, key_id=f'nvidia{i}', client=client, model=settings.NVIDIA_MODEL,
                  strict=False, context_chars=settings.NVIDIA_CONTEXT_CHARS, max_tokens=settings.NVIDIA_MAX_TOKENS)

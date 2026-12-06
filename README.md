@@ -57,6 +57,21 @@ before accounts existed. For the admin site (`/admin/`), run `python manage.py c
 
 Without `DATABASE_URL`, RepoDoc uses `db.sqlite3`.
 
+### Deploying to Vercel
+
+RepoDoc is set up for Vercel's zero-config Django support (`vercel.json`, `build.py`, `.vercelignore`).
+
+1. `npx vercel login`, then `npx vercel link` in this folder.
+2. In the Vercel dashboard: **Storage → Create → Neon (Postgres)** and connect it to the project
+   (this adds `DATABASE_URL`). Vercel has no disk, so a hosted database is required.
+3. Push your settings from `.env` (API keys, contact details) and a fresh secret key:
+   `powershell -ExecutionPolicy Bypass -File scriptsercel_env_push.ps1`
+4. `npx vercel --prod`. Each deploy runs `build.py`: migrations, the cache table and static files.
+
+On Vercel the app turns debug off, trusts Vercel's proxy for visitor IPs, allows its `*.vercel.app`
+addresses, and keeps AI calls under the 300-second function limit. Add a `GITHUB_TOKEN` (a token with no
+extra permissions is enough): without one, all visitors share GitHub's 60 requests per hour.
+
 ### Deploying to production
 
 1. Set these in the server's environment: `DJANGO_DEBUG=false`, `DJANGO_SECRET_KEY`, `DJANGO_ALLOWED_HOSTS`,

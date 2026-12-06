@@ -4,3 +4,9 @@ __pycache__/
 db.sqlite3
 .env
 staticfiles/
+.vercel/
+.env.*
+!.env.example
+
+.vercel
+.env*

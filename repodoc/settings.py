@@ -20,6 +20,11 @@ from dotenv import load_dotenv
 BASE_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(BASE_DIR / '.env')
 
+# Vercel sets VERCEL=1 (plus VERCEL_URL etc.) in builds and functions.
+ON_VERCEL = bool(os.environ.get('VERCEL'))
+VERCEL_HOSTS = [h for h in (os.environ.get('VERCEL_PROJECT_PRODUCTION_URL'), os.environ.get('VERCEL_URL'),
+                            os.environ.get('VERCEL_BRANCH_URL')) if h]
+
 
 # Quick-start development settings - unsuitable for production
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
@@ -28,9 +33,11 @@ load_dotenv(BASE_DIR / '.env')
 SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-dev-only-key-set-DJANGO_SECRET_KEY-in-production'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() in ('1', 'true', 'yes', 'on')
+# Off by default on Vercel, so a forgotten setting can never expose debug pages publicly.
+DEBUG = os.environ.get('DJANGO_DEBUG', 'false' if ON_VERCEL else 'true').lower() in ('1', 'true', 'yes', 'on')
 
 ALLOWED_HOSTS = [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
+ALLOWED_HOSTS += [h for h in VERCEL_HOSTS if h not in ALLOWED_HOSTS]  # *.vercel.app deployment addresses
 
 
 # Application definition
@@ -86,11 +93,22 @@ WSGI_APPLICATION = 'repodoc.wsgi.application'
 #   DATABASE_URL=postgres://repodoc:password@localhost:5432/repodoc
 # Otherwise the local SQLite file is used.
 SQLITE_PATH = BASE_DIR / 'db.sqlite3'
-DATABASES = {
-    'default': dj_database_url.config(
-        env='DATABASE_URL', default=f'sqlite:///{SQLITE_PATH.as_posix()}', conn_max_age=600, conn_health_checks=True,
-    ),
-}
+if ON_VERCEL:
+    # Serverless: no persistent disk, so a hosted Postgres (e.g. Neon) is required. Use its *pooled*
+    # connection string; connections are opened per request and pooled by the provider (PgBouncer).
+    from django.core.exceptions import ImproperlyConfigured
+    _db_url = os.environ.get('DATABASE_URL') or os.environ.get('POSTGRES_URL')
+    if not _db_url:
+        raise ImproperlyConfigured('Set DATABASE_URL (a hosted Postgres such as Neon) in the Vercel project settings.')
+    _local_db = any(h in _db_url for h in ('@localhost', '@127.0.0.1'))  # only when simulating Vercel locally
+    DATABASES = {'default': dj_database_url.parse(_db_url, conn_max_age=0, ssl_require=not _local_db)}
+    DATABASES['default']['DISABLE_SERVER_SIDE_CURSORS'] = True  # required behind PgBouncer transaction pooling
+else:
+    DATABASES = {
+        'default': dj_database_url.config(
+            env='DATABASE_URL', default=f'sqlite:///{SQLITE_PATH.as_posix()}', conn_max_age=600, conn_health_checks=True,
+        ),
+    }
 # When PostgreSQL is in use, the old SQLite file stays reachable so its data can be
 # copied over once with: python manage.py import_sqlite
 if os.environ.get('DATABASE_URL') and SQLITE_PATH.exists():
@@ -132,7 +150,7 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/5.2/howto/static-files/
 
 STATIC_URL = 'static/'
-STATIC_ROOT = BASE_DIR / 'staticfiles'  # filled by: python manage.py collectstatic
+STATIC_ROOT = BASE_DIR / 'staticfiles'  # filled by: python manage.py collectstatic (Vercel runs it at build)
 
 # Default primary key field type
 # https://docs.djangoproject.com/en/5.2/ref/settings/#default-auto-field
@@ -183,7 +201,9 @@ NVIDIA_CONTEXT_CHARS = int(os.environ.get('NVIDIA_CONTEXT_CHARS', '40000'))
 NVIDIA_MAX_TOKENS = int(os.environ.get('NVIDIA_MAX_TOKENS', '8192'))
 
 # Seconds to wait when every provider/model is rate limited before giving up.
-AI_MAX_WAIT = float(os.environ.get('AI_MAX_WAIT', os.environ.get('GROQ_MAX_WAIT', '60')))
+AI_MAX_WAIT = float(os.environ.get('AI_MAX_WAIT', os.environ.get('GROQ_MAX_WAIT', '20' if ON_VERCEL else '60')))
+# Seconds to wait for one NVIDIA answer. Vercel stops a request after 300 s, so stay well under it there.
+NVIDIA_TIMEOUT = float(os.environ.get('NVIDIA_TIMEOUT', '200' if ON_VERCEL else '300'))
 
 # --- Accounts ----------------------------------------------------------------
 AUTHENTICATION_BACKENDS = ['core.auth_backends.UsernameOrEmailBackend']
@@ -196,6 +216,8 @@ SESSION_COOKIE_AGE = 60 * 60 * 24 * 14  # two weeks
 # --- Production ----------------------------------------------------------------
 # Public site address, used for canonical links, social cards and the sitemap.
 SITE_URL = os.environ.get('SITE_URL', '').rstrip('/')
+if not SITE_URL and ON_VERCEL and os.environ.get('VERCEL_PROJECT_PRODUCTION_URL'):
+    SITE_URL = 'https://' + os.environ['VERCEL_PROJECT_PRODUCTION_URL']
 SITE_NAME = 'RepoDoc'
 
 # Shown on the Privacy Policy and Terms pages. Set these before going public.
@@ -204,12 +226,13 @@ CONTACT_EMAIL = os.environ.get('CONTACT_EMAIL', '')                             
 LEGAL_JURISDICTION = os.environ.get('LEGAL_JURISDICTION', '')                   # e.g. "India"
 LEGAL_UPDATED = '2026-12-06'                                                    # bump when the policies change
 CSRF_TRUSTED_ORIGINS = [o.strip() for o in os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', SITE_URL).split(',') if o.strip()]
+CSRF_TRUSTED_ORIGINS += [f'https://{h}' for h in VERCEL_HOSTS if f'https://{h}' not in CSRF_TRUSTED_ORIGINS]
 
 STORAGES = {
     'default': {'BACKEND': 'django.core.files.storage.FileSystemStorage'},
     # Compressed, cache-busted static files in production (served by WhiteNoise).
     'staticfiles': {'BACKEND': 'django.contrib.staticfiles.storage.StaticFilesStorage' if DEBUG
-                    else 'whitenoise.storage.CompressedManifestStaticFilesStorage'},
+                    else 'core.storage.ResilientStaticFilesStorage'},
 }
 
 if not DEBUG:
@@ -233,7 +256,9 @@ CACHES = {'default': {'BACKEND': 'django.core.cache.backends.db.DatabaseCache', 
 AI_ACTIONS_PER_HOUR = int(os.environ.get('AI_ACTIONS_PER_HOUR', '20'))   # per user; staff are exempt
 LOGIN_ATTEMPTS_PER_15_MIN = int(os.environ.get('LOGIN_ATTEMPTS_PER_15_MIN', '10'))
 SIGNUPS_PER_HOUR = int(os.environ.get('SIGNUPS_PER_HOUR', '5'))
-TRUST_X_FORWARDED_FOR = os.environ.get('TRUST_X_FORWARDED_FOR', 'false').lower() == 'true'
+# Behind Vercel's proxy every request comes from Vercel; the visitor's IP is in X-Real-IP / X-Forwarded-For,
+# which Vercel sets itself (clients can't spoof them). Without this, all visitors would share one rate limit.
+TRUST_X_FORWARDED_FOR = os.environ.get('TRUST_X_FORWARDED_FOR', 'true' if ON_VERCEL else 'false').lower() == 'true'
 
 # Email (password resets). Without EMAIL_HOST, emails are printed to the console.
 DEFAULT_FROM_EMAIL = os.environ.get('DEFAULT_FROM_EMAIL', 'RepoDoc <no-reply@localhost>')

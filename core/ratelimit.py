@@ -7,6 +7,9 @@ from django.core.cache import cache
 
 def client_ip(request):
     if settings.TRUST_X_FORWARDED_FOR:
+        real = request.META.get('HTTP_X_REAL_IP', '').strip()   # set by Vercel and most proxies
+        if real:
+            return real
         forwarded = request.META.get('HTTP_X_FORWARDED_FOR', '')
         if forwarded:
             return forwarded.split(',')[0].strip()
