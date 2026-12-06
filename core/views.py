@@ -14,7 +14,7 @@ from .forms import SignupForm
 from .models import ReadmeDraft, ReadmeVersion, Repository
 from .services import ai, github, offline
 from .services.render import collapse_equal, fix_branch_links, render_markdown, side_by_side_diff
-from .services.templates import DEFAULT_SECTIONS, DEFAULT_TEMPLATE, SECTIONS, TEMPLATES
+from .services.templates import PROFILE_KINDS, TEMPLATES, options_for
 
 CACHE_FOR = timedelta(hours=1)
 
@@ -28,9 +28,18 @@ def _engine():
 
 def _get_repo(owner, name, refresh=False):
     repo = Repository.objects.filter(full_name__iexact=f'{owner}/{name}').first()
-    if repo and not refresh and timezone.now() - repo.fetched_at < CACHE_FOR:
+    # 'kind' was added later: refetch older snapshots so profile repos get their person data.
+    if repo and not refresh and 'kind' in repo.context and timezone.now() - repo.fetched_at < CACHE_FOR:
         return repo
-    meta, readme, readme_path, context = github.fetch_repo(owner, name)
+    try:
+        meta, readme, readme_path, context = github.fetch_repo(owner, name)
+    except github.GitHubError:
+        if repo is None or refresh:
+            raise
+        # GitHub is unreachable or rate limited: keep working from the copy we already have.
+        if 'kind' not in repo.context:
+            repo.context['kind'] = 'profile' if repo.name.lower() == repo.owner.lower() else 'project'
+        return repo
     repo, _ = Repository.objects.update_or_create(
         full_name=meta['full_name'],
         defaults=dict(
@@ -90,7 +99,8 @@ def home(request):
     return render(request, 'core/home.html', {
         'recent_repos': Repository.objects.filter(drafts__owner=request.user).distinct()[:6] if mine else [],
         'recent_drafts': ReadmeDraft.objects.filter(owner=request.user).select_related('repo')[:6] if mine else [],
-        'templates': TEMPLATES,
+        'templates': options_for('project')[0],
+        'profile_templates': options_for('profile')[0],
     })
 
 
@@ -116,14 +126,16 @@ def repo_detail(request, owner, name):
         messages.success(request, 'Fetched the latest version from GitHub.')
         return redirect('repo_detail', owner=repo.owner, name=repo.name)
     ctx = repo.context
+    templates, default_template, sections, default_sections = options_for(ctx.get('kind'))
     langs = ctx.get('languages', {})
     total = sum(langs.values()) or 1
     return render(request, 'core/repo_detail.html', {
         'repo': repo,
         'readme_html': render_markdown(repo.original_readme, repo.full_name, repo.default_branch),
         'languages': [(k, round(v * 100 / total, 1)) for k, v in langs.items()],
-        'templates': TEMPLATES, 'default_template': DEFAULT_TEMPLATE,
-        'sections': SECTIONS, 'default_sections': DEFAULT_SECTIONS,
+        'templates': templates, 'default_template': default_template,
+        'sections': sections, 'default_sections': default_sections,
+        'is_profile': repo.context.get('kind') in PROFILE_KINDS, 'kind': repo.context.get('kind'),
         'drafts': repo.drafts.filter(owner=request.user),
         'offline': not ai.ai_configured(),
     })
@@ -133,10 +145,11 @@ def repo_detail(request, owner, name):
 @require_POST
 def start_draft(request, owner, name):
     repo = get_object_or_404(Repository, owner=owner, name=name)
-    template = request.POST.get('template', DEFAULT_TEMPLATE)
-    if template not in TEMPLATES:
-        template = DEFAULT_TEMPLATE
-    sections = [s for s in request.POST.getlist('sections') if s in dict(SECTIONS)]
+    templates, default_template, all_sections, _ = options_for(repo.context.get('kind'))
+    template = request.POST.get('template', default_template)
+    if template not in templates:
+        template = default_template
+    sections = [s for s in request.POST.getlist('sections') if s in dict(all_sections)]
     instructions = request.POST.get('instructions', '')[:4000]
     engine, is_offline = _engine()
     try:
@@ -212,7 +225,8 @@ def draft_detail(request, pk):
         'base_html': render_markdown(base_content, repo.full_name, repo.default_branch),
         'new_html': render_markdown(current.content, repo.full_name, repo.default_branch),
         'diff_rows': collapse_equal(rows), 'stats': stats,
-        'templates': TEMPLATES, 'template': TEMPLATES[current.template],
+        'templates': options_for(repo.context.get('kind'))[0], 'template': TEMPLATES[current.template],
+        'is_profile': repo.context.get('kind') in PROFILE_KINDS,
         'answered': [(q, draft.answers.get(q['key'], '')) for q in draft.questions],
         'offline': not ai.ai_configured(),
         'suggestions': ['Make it shorter and punchier', 'Add a Docker setup section',
@@ -244,7 +258,7 @@ def refine_draft(request, pk):
 def retemplate_draft(request, pk):
     draft = get_object_or_404(ReadmeDraft, pk=pk, owner=request.user)
     template = request.POST.get('template')
-    if template not in TEMPLATES:
+    if template not in options_for(draft.repo.context.get('kind'))[0]:
         messages.error(request, 'Unknown template.')
         return redirect('draft_detail', pk=pk)
     prev = draft.latest

@@ -27,9 +27,17 @@
   <div class="feature">{% icon 'diff' 24 %}<h3>Write &amp; compare</h3><p>Pick a template, request changes, and diff every version.</p></div>
 </div>
 
-<h2 class="section-heading">README templates</h2>
+<h2 class="section-heading">README templates for projects</h2>
 <div class="template-grid">
   {% for key, t in templates.items %}
+  <div class="template-card"><div class="t-icon">{{ t.icon }}</div><h4>{{ t.name }}</h4><p>{{ t.tagline }}</p></div>
+  {% endfor %}
+</div>
+
+<h2 class="section-heading">Templates for your GitHub profile README</h2>
+<p class="muted" style="margin-top:-4px">Open the repository named after your username (e.g. <code>you/you</code>) and RepoDoc writes about <b>you</b>: bio, skills, featured projects and stats.</p>
+<div class="template-grid">
+  {% for key, t in profile_templates.items %}
   <div class="template-card"><div class="t-icon">{{ t.icon }}</div><h4>{{ t.name }}</h4><p>{{ t.tagline }}</p></div>
   {% endfor %}
 </div>

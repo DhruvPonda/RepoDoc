@@ -10,6 +10,9 @@ Markdown code**, and a **line-by-line diff**.
 - **Fetch**: browse all public repos of a user, or open `owner/repo` / a GitHub URL directly
 - **Current README**: rendered GitHub-style (badges, centered HTML, alerts, task lists, Mermaid), plus raw code view
 - **6 README templates**: Modern Showcase, Clean Minimal, Professional, Fun & Friendly, Developer Quickstart, Research/Academic
+- **GitHub profile READMEs**: open `you/you` and RepoDoc writes about *you* (first person, from your GitHub profile,
+  your repositories and your current README) with 5 profile templates: Classic, Dashboard, Resume, Minimal, Creative.
+  Skill icons are checked against skillicons.dev and against your own repos; stats widgets always use your username
 - **Pick your sections** and write free-form requirements ("target beginners", "keep it under 150 lines"…)
 - **Clarifying questions**: the AI lists what's missing (demo URL, license, audience…) and you answer or skip
 - **Change requests**: "add a Docker section", "translate to Hindi" → a new version each time

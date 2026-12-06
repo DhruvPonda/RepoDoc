@@ -114,3 +114,46 @@ class AccessTests(TestCase):
         self.client.post(reverse('logout'))
         resp = self.client.get(reverse('draft_detail', args=[self.draft.pk]))
         self.assertEqual(resp.status_code, 302)
+
+
+class ProfileReadmeTests(TestCase):
+    """Profile READMEs (user/user repos): detection and the deterministic output fixes."""
+    evidence = 'I use Python, Django, Pandas and Streamlit. MySQL too.'
+
+    def clean(self, md, sections=None):
+        from .services.ai import clean_profile_readme
+        return clean_profile_readme(md, 'RealUser', self.evidence, sections)
+
+    def test_repo_kind(self):
+        from .services.github import repo_kind
+        user = {'login': 'Dev', 'type': 'User'}
+        self.assertEqual(repo_kind({'owner': user, 'name': 'dev'}), 'profile')
+        self.assertEqual(repo_kind({'owner': user, 'name': 'tool'}), 'project')
+        self.assertEqual(repo_kind({'owner': {'login': 'Org', 'type': 'Organization'}, 'name': '.github'}), 'org_profile')
+
+    def test_skill_icons_are_valid_and_backed_by_evidence(self):
+        out = self.clean('![s](https://skillicons.dev/icons?i=python,sklearn,docker,django,notreal&perline=8)')
+        self.assertIn('icons?i=py,django&perline=8', out)  # docker: no evidence; sklearn: no evidence here
+
+    def test_icons_without_a_valid_id_become_badges_or_go(self):
+        out = self.clean('![Pandas](https://skillicons.dev/icons?i=pandas)\n![Rust](https://skillicons.dev/icons?i=rust)\n'
+                         '![Streamlit](https://skillicons.dev/icons?i=github)')
+        self.assertIn('img.shields.io/badge/Pandas', out)
+        self.assertIn('img.shields.io/badge/Streamlit', out)
+        self.assertNotIn('Rust', out)
+
+    def test_widgets_use_the_real_username(self):
+        out = self.clean('<img src="https://github-readme-stats.vercel.app/api?username=typo&show_icons=true">'
+                         '![s](https://streak-stats.demolab.com?user=other)')
+        self.assertIn('username=RealUser&show_icons', out)
+        self.assertIn('user=RealUser', out)
+
+    def test_visitor_counter_removed_unless_requested(self):
+        md = '![v](https://komarev.com/ghpvc/?username=RealUser)'
+        self.assertNotIn('komarev', self.clean(md, sections=['about']))
+        self.assertIn('komarev', self.clean(md, sections=['visitor_counter']))
+
+    def test_profile_repos_get_profile_templates(self):
+        from .services.templates import options_for
+        self.assertIn('profile_classic', options_for('profile')[0])
+        self.assertNotIn('profile_classic', options_for('project')[0])

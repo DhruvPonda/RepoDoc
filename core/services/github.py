@@ -91,7 +91,9 @@ def fetch_repo(owner, name):
 
     readme, readme_path = '', ''
     try:
-        rj = _get(s, f'/repos/{owner}/{name}/readme')
+        # An organization's profile README lives at .github/profile/README.md
+        path = f'/repos/{owner}/{name}/contents/profile/README.md' if name == '.github' else f'/repos/{owner}/{name}/readme'
+        rj = _get(s, path)
         readme, readme_path = _decode(rj), rj.get('path', 'README.md')
     except GitHubError:
         pass
@@ -153,5 +155,81 @@ def fetch_repo(owner, name):
         'tree_truncated': truncated or len(tree_paths) > MAX_TREE_ENTRIES,
         'key_files': key_files,
         'html_url': meta.get('html_url', ''),
+        'kind': repo_kind(meta),
     }
+    if context['kind'] in ('profile', 'org_profile'):
+        context.update(fetch_person(s, meta['owner']['login'], meta['name']))
     return meta, readme, readme_path, context
+
+
+# ---- Profile READMEs ---------------------------------------------------------------
+# A repo named exactly like its owner (user/user) is a *profile README*: GitHub shows it
+# at the top of github.com/user. It describes the person, not a project, so the useful
+# context is the person's profile and their other repositories.
+
+def repo_kind(meta):
+    owner, name = meta['owner']['login'], meta['name']
+    if name.lower() == owner.lower():
+        return 'profile'
+    if name == '.github' and meta['owner'].get('type') == 'Organization':
+        return 'org_profile'
+    if name.lower() == f'{owner}.github.io'.lower():
+        return 'pages'
+    return 'project'
+
+
+def fetch_person(session, login, profile_repo_name):
+    user = _get(session, f'/users/{login}')
+    repos = []
+    try:
+        for page in (1, 2):
+            batch = _get(session, f'/users/{login}/repos', per_page=100, page=page, sort='pushed')
+            repos += batch
+            if len(batch) < 100:
+                break
+    except GitHubError:
+        pass
+    own = [r for r in repos if not r.get('fork') and not r.get('archived') and r['name'] != profile_repo_name
+           and r['name'] != '.github']
+    # Most notable first: stars, then whether it has a description, then recent activity.
+    own.sort(key=lambda r: (r.get('stargazers_count', 0), bool(r.get('description')), r.get('pushed_at') or ''),
+             reverse=True)
+    top = [{'name': r['name'], 'url': r['html_url'], 'description': r.get('description') or '',
+            'language': r.get('language') or '', 'stars': r.get('stargazers_count', 0),
+            'topics': r.get('topics', [])[:6], 'homepage': r.get('homepage') or '',
+            'updated': (r.get('pushed_at') or '')[:10]} for r in own[:10]]
+    # Repo descriptions are often empty: the start of each top repo's README says what it is.
+    for item in top[:6]:
+        try:
+            text = _decode(_get(session, f"/repos/{login}/{item['name']}/readme"))
+        except GitHubError:
+            continue
+        item['readme_excerpt'] = _readme_excerpt(text)
+    usage = {}
+    for r in own:
+        if r.get('language'):
+            usage[r['language']] = usage.get(r['language'], 0) + 1
+    return {
+        'profile': {
+            'login': user.get('login'), 'name': user.get('name') or '', 'bio': user.get('bio') or '',
+            'company': user.get('company') or '', 'location': user.get('location') or '',
+            'blog': user.get('blog') or '', 'twitter': user.get('twitter_username') or '',
+            'email': user.get('email') or '', 'hireable': user.get('hireable'),
+            'followers': user.get('followers', 0), 'public_repos': user.get('public_repos', 0),
+            'joined': (user.get('created_at') or '')[:10], 'type': user.get('type', 'User'),
+        },
+        'top_repos': top,
+        'language_usage': dict(sorted(usage.items(), key=lambda kv: -kv[1])),
+    }
+
+
+def _readme_excerpt(md, limit=500):
+    """Plain-text start of a README: drop badges, images, HTML and code blocks."""
+    md = re.sub(r'```.*?```', ' ', md, flags=re.S)
+    md = re.sub(r'<[^>]+>', ' ', md)
+    md = re.sub(r'!\[[^\]]*\]\([^)]*\)', ' ', md)           # images and badges
+    md = re.sub(r'\[([^\]]*)\]\([^)]*\)', r'\1', md)          # links -> text
+    lines = [ln.strip(' #>*-') for ln in md.splitlines()]
+    text = ' '.join(ln for ln in lines if ln and not ln.startswith('|'))
+    text = re.sub(r'\s+', ' ', text).strip()
+    return text[:limit] + ('…' if len(text) > limit else '')

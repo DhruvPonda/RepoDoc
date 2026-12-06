@@ -451,6 +451,9 @@ def _style_block(template_key, sections, instructions):
 # ---- Public API ---------------------------------------------------------------------
 
 def analyze(context, original_readme, template_key, sections, instructions):
+    if is_profile(context):
+        return _analyze_profile(context, original_readme, template_key, sections, instructions)
+
     def prompt(budget):
         return (
             f'{repo_snapshot(context, original_readme, budget)}\n\n'
@@ -467,6 +470,8 @@ def analyze(context, original_readme, template_key, sections, instructions):
 
 def generate(context, original_readme, template_key, sections, instructions, analysis, answers):
     answered = {k: v for k, v in answers.items() if v.strip()}
+    if is_profile(context):
+        return _generate_profile(context, original_readme, template_key, sections, instructions, analysis, answered)
 
     def prompt(budget):
         return (
@@ -484,16 +489,267 @@ def generate(context, original_readme, template_key, sections, instructions, ana
 
 def refine(context, current_readme, template_key, change_request):
     t = TEMPLATES[template_key]
+    profile = is_profile(context)
 
     def prompt(budget):
         # The README being edited is never trimmed; only the repo snapshot shrinks.
+        room = max(2000, budget - len(current_readme))
+        snap = profile_snapshot(context, None, room) if profile else repo_snapshot(context, None, room)
         return (
-            f'{repo_snapshot(context, None, max(2000, budget - len(current_readme)))}\n\n'
-            f"<template name=\"{t['name']}\">{t['guidance']}</template>\n\n"
+            f'{snap}\n\n'
+            + (f'{_profile_rules(context)}\n\n' if profile else '')
+            + f"<template name=\"{t['name']}\">{t['guidance']}</template>\n\n"
             f'<readme_to_edit>\n{current_readme}\n</readme_to_edit>\n\n'
             f'<change_request>{change_request}</change_request>\n\n'
             'Apply the change request to the README above. Change only what the request asks for (plus '
             'anything needed to keep the document consistent) and keep everything else as it is. '
             'Return the full updated Markdown and a short list of the changes you made.'
         )
-    return _call(WrittenReadme, prompt, 'readme')
+    result, model = _call(WrittenReadme, prompt, 'readme')
+    if profile:
+        evidence = _evidence(context, current_readme, change_request)
+        result.readme_markdown = clean_profile_readme(result.readme_markdown, _login(context), evidence)
+    return result, model
+
+
+# ---- Profile READMEs ---------------------------------------------------------------------
+# github.com/<user>/<user> is shown at the top of the user's GitHub profile. It is about a
+# person, so it needs different context (their profile and projects), different rules
+# (first person, no install/license/contributing) and different questions.
+
+def is_profile(context):
+    return context.get('kind') in ('profile', 'org_profile')
+
+
+def _login(context):
+    return (context.get('profile') or {}).get('login') or context['full_name'].split('/')[0]
+
+
+def profile_snapshot(context, original_readme=None, budget=16000):
+    p = context.get('profile') or {}
+    facts = {k: v for k, v in p.items() if v not in ('', None, 0) and k != 'type'}
+    org = context.get('kind') == 'org_profile'
+    parts = [
+        f"<{'organization' if org else 'person'}>\n{json.dumps(facts, ensure_ascii=False, indent=1)}\n"
+        f"</{'organization' if org else 'person'}>",
+        '<languages_used note="number of their own repositories per main language">'
+        f"{json.dumps(context.get('language_usage', {}))}</languages_used>",
+    ]
+    if original_readme is not None:
+        # The current profile README is the richest source of facts about the person.
+        parts.append('<current_profile_readme>\n'
+                     + (_clip(original_readme, int(budget * 0.45)) if original_readme else '(empty)')
+                     + '\n</current_profile_readme>')
+    remaining = budget - sum(len(x) for x in parts)
+    repos = []
+    for r in context.get('top_repos', []):
+        line = json.dumps({k: v for k, v in r.items() if v not in ('', None, [], 0)}, ensure_ascii=False)
+        if remaining - len(line) < 200:
+            break
+        repos.append(line)
+        remaining -= len(line)
+    parts.insert(2, '<their_repositories note="most notable first; readme_excerpt is the start of each repo\'s README">\n'
+                 + ('\n'.join(repos) or '(no public repositories)') + '\n</their_repositories>')
+    return '\n\n'.join(parts)
+
+
+def _widgets(login):
+    """Known-good widget URLs. The model must use these instead of inventing image URLs."""
+    stats = 'https://github-readme-stats.vercel.app/api'
+    return f'''<widgets note="the only image services you may use; keep the username exactly {login}">
+Stats card (light/dark aware):
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="{stats}?username={login}&show_icons=true&hide_border=true&theme=github_dark">
+  <img alt="GitHub stats" src="{stats}?username={login}&show_icons=true&hide_border=true">
+</picture>
+Top languages card: {stats}/top-langs/?username={login}&layout=compact&hide_border=true  (dark: add &theme=github_dark)
+Streak card: https://streak-stats.demolab.com?user={login}&hide_border=true  (dark: add &theme=dark)
+Skill icons row: https://skillicons.dev/icons?i=<comma-separated ids>&perline=8  (ids: {', '.join(sorted(SKILL_ICON_IDS))})
+  For skills with no id above, use a shields.io badge: https://img.shields.io/badge/<Name>-<hexcolor>?style=flat&logo=<simpleicons-slug>&logoColor=white
+Typing header: https://readme-typing-svg.demolab.com?font=Fira+Code&size=22&pause=1000&center=true&vCenter=true&width=600&lines=<Line+one>;<Line+two>
+Visitor counter: https://komarev.com/ghpvc/?username={login}&style=flat-square
+Social badges: https://img.shields.io/badge/<Network>-<hexcolor>?style=for-the-badge&logo=<simpleicons-slug>&logoColor=white
+</widgets>'''
+
+
+def _profile_rules(context):
+    login = _login(context)
+    org = context.get('kind') == 'org_profile'
+    who = 'an organization' if org else 'a person'
+    return f'''<profile_readme_rules>
+This is the GitHub profile README of {who} ({login}). GitHub shows it at the top of
+https://github.com/{login}. It is NOT a software project, so:
+- Write about {"the organization (we/our)" if org else "the person in the first person (I/my)"}, not about "this repository".
+- Never include installation, usage, project structure, contributing, license, clone commands, a table of
+  contents, or badges about this repository (stars, forks, last commit, license).
+- Use only facts from <person>, <their_repositories>, <current_profile_readme> and the user's answers. Never
+  invent employers, degrees, universities, grades, awards, years of experience, follower counts, links,
+  usernames or email addresses. Keep every real link, handle and email from the current README exactly.
+- Featured projects: choose from <their_repositories> with their real names and URLs; describe each from its
+  readme_excerpt/description in one short line. Leave out repos whose description and readme_excerpt are
+  empty or only repeat the name: never guess what a repo does from its name.
+- Include only the requested sections. No extra widgets: no visitor counter unless "Profile visitor counter"
+  is requested, no stats cards unless "GitHub stats cards" is requested.
+- If a requested section has no supporting facts (for example an unanswered "currently working on"), base
+  it only on clearly stated facts or leave it out.
+- Skills: list only skills evidenced by the current README, the repositories or the answers.
+- Visitors skim for seconds: short lines, scannable sections, strongest information first.
+- Images only from <widgets>, with the username exactly {login}.
+</profile_readme_rules>
+
+{_widgets(login)}'''
+
+
+def _analyze_profile(context, original_readme, template_key, sections, instructions):
+    def prompt(budget):
+        return (
+            f'{profile_snapshot(context, original_readme, budget)}\n\n'
+            f'{_profile_rules(context)}\n\n'
+            f'{_style_block(template_key, sections, instructions)}\n\n'
+            'Analyze this GitHub profile so its README can be rewritten in the template above. Fill the fields '
+            'like this: project_summary = who this person is and what they focus on (1–2 sentences); '
+            'project_type = "GitHub profile README"; tech_stack = skills evidenced by the README and repositories; '
+            'key_features = the strongest facts to highlight (role, research, notable projects, interests); '
+            'setup_steps = [] (always empty).\n'
+            'Then list questions for the person: only information the requested sections need that is NOT '
+            'already in the snapshot. Good questions: their current role or study programme and year, what they '
+            'are building or learning right now, what opportunities they are open to, a portfolio or LinkedIn '
+            'link if none is known, a fun fact. Never ask about a license, installation, usage, screenshots, a '
+            'project name or anything already answered by the current README. At most 5 questions, most '
+            'valuable first; an empty list is fine.'
+        )
+    return _call(RepoAnalysis, prompt, 'analysis')
+
+
+def _generate_profile(context, original_readme, template_key, sections, instructions, analysis, answered):
+    def prompt(budget):
+        return (
+            f'{profile_snapshot(context, original_readme, budget)}\n\n'
+            f'<analysis>{json.dumps(analysis, ensure_ascii=False)}</analysis>\n\n'
+            f'<user_answers>{json.dumps(answered, ensure_ascii=False) if answered else "(none)"}</user_answers>\n\n'
+            f'{_profile_rules(context)}\n\n'
+            f'{_style_block(template_key, sections, instructions)}\n\n'
+            'Write the complete profile README.md in the template style above, covering the requested '
+            'sections and nothing project-like. Keep every true fact, link and contact from the current profile '
+            'README unless the user asked otherwise. Skipped questions are left out, never guessed. '
+            'Return the Markdown and a short summary of what you wrote.'
+        )
+    result, model = _call(WrittenReadme, prompt, 'readme')
+    evidence = _evidence(context, original_readme, ' '.join(answered.values()), instructions)
+    result.readme_markdown = clean_profile_readme(result.readme_markdown, _login(context), evidence, sections)
+    return result, model
+
+
+# Icon ids that exist on skillicons.dev (a wrong id renders as a broken image).
+SKILL_ICON_IDS = {
+    'ableton', 'activitypub', 'actix', 'adonis', 'ae', 'aiscript', 'alpinejs', 'anaconda', 'androidstudio',
+    'angular', 'ansible', 'apollo', 'apple', 'appwrite', 'arch', 'arduino', 'astro', 'atom', 'au', 'autocad',
+    'aws', 'azul', 'azure', 'babel', 'bash', 'bevy', 'bitbucket', 'blender', 'bootstrap', 'bsd', 'bun', 'c',
+    'cassandra', 'clion', 'clojure', 'cloudflare', 'cmake', 'codepen', 'coffeescript', 'cpp', 'crystal', 'cs',
+    'css', 'cypress', 'd3', 'dart', 'debian', 'deno', 'devto', 'discord', 'discordbots', 'discordjs', 'django',
+    'docker', 'dotnet', 'dynamodb', 'eclipse', 'elasticsearch', 'electron', 'elixir', 'elysia', 'emacs',
+    'ember', 'emotion', 'express', 'fastapi', 'fediverse', 'figma', 'firebase', 'flask', 'flutter', 'forth',
+    'fortran', 'gamemakerstudio', 'gatsby', 'gcp', 'gherkin', 'git', 'github', 'githubactions', 'gitlab',
+    'gmail', 'go', 'gradle', 'grafana', 'graphql', 'gtk', 'gulp', 'haskell', 'haxe', 'haxeflixel', 'heroku',
+    'hibernate', 'html', 'htmx', 'idea', 'ai', 'instagram', 'ipfs', 'java', 'jenkins', 'jest', 'jquery',
+    'js', 'julia', 'kafka', 'kali', 'kotlin', 'ktor', 'kubernetes', 'laravel', 'latex', 'less',
+    'linkedin', 'linux', 'lit', 'lua', 'md', 'mastodon', 'materialui', 'matlab', 'maven', 'mint', 'misskey',
+    'mongodb', 'mysql', 'neovim', 'nestjs', 'netlify', 'nextjs', 'nginx', 'nim', 'nix', 'nodejs', 'notion',
+    'npm', 'nuxtjs', 'obsidian', 'ocaml', 'octave', 'opencv', 'openshift', 'openstack', 'p5js', 'perl', 'ps',
+    'php', 'phpstorm', 'pinia', 'pkl', 'plan9', 'planetscale', 'pnpm', 'postgres', 'postman', 'powershell',
+    'pr', 'prisma', 'processing', 'prometheus', 'pug', 'pycharm', 'py', 'pytorch', 'qt', 'r', 'rabbitmq',
+    'rails', 'raspberrypi', 'react', 'reactivex', 'redhat', 'redis', 'redux', 'regex', 'remix', 'replit',
+    'rider', 'robloxstudio', 'rocket', 'rollupjs', 'ros', 'ruby', 'rust', 'sass', 'scala', 'scikitlearn',
+    'selenium', 'sentry', 'sequelize', 'sketchup', 'solidity', 'solidjs', 'spring', 'sqlite', 'stackoverflow',
+    'styledcomponents', 'sublime', 'supabase', 'svelte', 'svg', 'swift', 'symfony', 'tailwind', 'tauri',
+    'tensorflow', 'terraform', 'threejs', 'twitter', 'ts', 'ubuntu', 'unity', 'unreal', 'v', 'vala', 'vercel',
+    'vim', 'visualstudio', 'vite', 'vitest', 'vscode', 'vscodium', 'vue', 'vuetify', 'wasm', 'webflow',
+    'webpack', 'webstorm', 'windicss', 'windows', 'wordpress', 'workers', 'xd', 'yarn', 'yew', 'zig',
+}
+# Names models often use instead of the real ids.
+SKILL_ICON_ALIASES = {
+    'python': 'py', 'javascript': 'js', 'typescript': 'ts', 'csharp': 'cs', 'c#': 'cs', 'c++': 'cpp',
+    'postgresql': 'postgres', 'sklearn': 'scikitlearn', 'scikit-learn': 'scikitlearn', 'node': 'nodejs',
+    'next': 'nextjs', 'tailwindcss': 'tailwind', 'k8s': 'kubernetes', 'golang': 'go', 'mongo': 'mongodb',
+    'githubaction': 'githubactions', 'gcloud': 'gcp', 'markdown': 'md',
+    'photoshop': 'ps', 'illustrator': 'ai', 'intellij': 'idea', 'vs': 'visualstudio', 'mui': 'materialui',
+}
+
+
+# Words to look for when checking that a skill icon is backed by evidence.
+SKILL_ICON_TERMS = {
+    'py': r'python', 'js': r'javascript|\bjs\b|node', 'ts': r'typescript', 'cs': r'c#|csharp|\.net', 'cpp': r'c\+\+|cpp',
+    'postgres': r'postgres', 'scikitlearn': r'scikit|sklearn', 'nodejs': r'node\.?js|\bnode\b', 'nextjs': r'next\.?js',
+    'tailwind': r'tailwind', 'md': r'markdown', 'vscode': r'vs ?code|visual studio code', 'gcp': r'google cloud|\bgcp\b',
+    'idea': r'intellij', 'ps': r'photoshop', 'ai': r'illustrator', 'githubactions': r'github actions|\.github/workflows',
+    'materialui': r'material[ -]?ui|\bmui\b', 'c': r'(?<![\w#+])C(?![\w#+])', 'r': r'(?<![\w])R(?![\w])',
+    'go': r'golang|\bGo\b', 'v': r'vlang', 'raspberrypi': r'raspberry', 'androidstudio': r'android studio',
+    'visualstudio': r'visual studio(?! code)', 'dotnet': r'\.net|dotnet', 'threejs': r'three\.?js', 'd3': r'\bd3',
+    'p5js': r'p5\.?js', 'mongodb': r'mongo', 'sqlite': r'sqlite', 'mysql': r'mysql', 'redis': r'redis',
+}
+CASE_SENSITIVE_TERMS = {'c', 'r', 'go'}
+
+
+def _evidence(context, readme='', *extra):
+    """All text that may justify a skill: the README, the person's repos and the user's own words."""
+    parts = [readme or '', ' '.join(extra)]
+    for r in context.get('top_repos', []):
+        parts += [r.get('name', ''), r.get('description', ''), r.get('readme_excerpt', ''), r.get('language', ''),
+                  ' '.join(r.get('topics', []))]
+    parts += list(context.get('language_usage', {}))
+    return '\n'.join(parts)
+
+
+def _icon_backed(icon, evidence):
+    if icon in ('git', 'github'):
+        return True  # it's a GitHub profile
+    pattern = SKILL_ICON_TERMS.get(icon, re.escape(icon))
+    flags = 0 if icon in CASE_SENSITIVE_TERMS else re.I
+    return re.search(pattern, evidence, flags) is not None
+
+
+def clean_profile_readme(md, login, evidence=None, sections=None):
+    """Deterministic fixes the model can't be trusted with: valid skill-icon ids backed by
+    evidence, the right username in every widget, and no widgets for sections not asked for."""
+    def valid_ids(raw_ids):
+        ids = []
+        for raw in raw_ids.split(','):
+            i = SKILL_ICON_ALIASES.get(raw.strip().lower(), raw.strip().lower())
+            if i in SKILL_ICON_IDS and i not in ids and (evidence is None or _icon_backed(i, evidence)):
+                ids.append(i)
+        return ids
+
+    def badge(name):
+        slug = re.sub(r'[^a-z0-9]', '', name.lower())
+        label = name.replace('-', '--').replace('_', '__').replace(' ', '%20')
+        return f'![{name}](https://img.shields.io/badge/{label}-555?style=flat&logo={slug}&logoColor=white)'
+
+    def fix_image(alt, url, whole):
+        m = re.search(r'icons\?i=([^&"\')\s]*)', url)
+        ids = valid_ids(m.group(1)) if m else []
+        # One icon labelled as a different skill (e.g. alt "Streamlit" on the GitHub icon): trust the label.
+        name = re.sub(r'[^a-z0-9]', '', (alt or '').lower())
+        if len(ids) == 1 and name and name not in ('skills', 'skillicons', 'techstack', 'myskills', 'icon') \
+                and SKILL_ICON_ALIASES.get(name, name) != ids[0] and ids[0] not in name:
+            ids = []
+        if ids:
+            return whole.replace(m.group(0), 'icons?i=' + ','.join(ids))
+        # No valid icon id (e.g. Pandas): keep the skill as a badge if it's backed by evidence.
+        alt = (alt or '').strip()
+        if alt and alt.lower() not in ('skills', 'skill icons', 'tech stack', 'my skills') and (
+                evidence is None or re.search(re.escape(alt), evidence, re.I)):
+            return badge(alt)
+        return ''
+
+    md = re.sub(r'!\[([^\]]*)\]\((https://skillicons\.dev/icons\?[^)\s]*)\)',
+                lambda m: fix_image(m.group(1), m.group(2), m.group(0)), md)
+    md = re.sub(r'<img\b[^>]*\bsrc=["\'](https://skillicons\.dev/icons\?[^"\']*)["\'][^>]*>',
+                lambda m: fix_image((re.search(r'\balt=["\']([^"\']*)', m.group(0)) or [None, ''])[1],
+                                    m.group(1), m.group(0)), md)
+    md = re.sub(r'(github-readme-stats\.vercel\.app/api(?:/top-langs)?/?\?(?:[^"\')\s]*&)?username=)[^&"\')\s]+',
+                rf'\g<1>{login}', md)
+    md = re.sub(r'(streak-stats\.demolab\.com/?\?(?:[^"\')\s]*&)?user=)[^&"\')\s]+', rf'\g<1>{login}', md)
+    md = re.sub(r'(komarev\.com/ghpvc/\?(?:[^"\')\s]*&)?username=)[^&"\')\s]+', rf'\g<1>{login}', md)
+    if sections is not None and 'visitor_counter' not in sections:
+        md = re.sub(r'!\[[^\]]*\]\([^)]*komarev\.com[^)]*\)|<img[^>]*komarev\.com[^>]*>', '', md)
+    return re.sub(r'\n{3,}', '\n\n', md).strip() + '\n'

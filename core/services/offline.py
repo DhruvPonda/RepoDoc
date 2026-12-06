@@ -175,3 +175,48 @@ def generate(context, original_readme, template_key, sections, instructions, ana
     return {'readme_markdown': md,
             'change_summary': [f"Built a {t['name']} README from repository metadata (offline mode).",
                                'Add GROQ_API_KEY_1 or NVIDIA_API_KEY to .env for code-aware writing and change requests.']}
+
+
+# ---- Profile READMEs (no AI) -------------------------------------------------------------
+_project_analyze, _project_generate = analyze, generate
+
+
+def analyze(context, original_readme, template_key, sections, instructions):
+    if context.get('kind') not in ('profile', 'org_profile'):
+        return _project_analyze(context, original_readme, template_key, sections, instructions)
+    p = context.get('profile') or {}
+    questions = []
+    if not p.get('bio') and not original_readme:
+        questions.append({'key': 'headline', 'question': 'In one line, who are you and what do you do?',
+                          'reason': 'Your GitHub bio is empty.', 'placeholder': 'IT student building AI tools'})
+    questions.append({'key': 'current_focus', 'question': 'What are you working on or learning right now?',
+                      'reason': 'For the "Currently" section.', 'placeholder': 'Multi-agent LLM apps'})
+    return {'project_summary': p.get('bio', ''), 'project_type': 'GitHub profile README',
+            'tech_stack': list(context.get('language_usage', {})), 'key_features': [], 'setup_steps': [],
+            'questions': questions}
+
+
+def generate(context, original_readme, template_key, sections, instructions, analysis, answers):
+    if context.get('kind') not in ('profile', 'org_profile'):
+        return _project_generate(context, original_readme, template_key, sections, instructions, analysis, answers)
+    p = context.get('profile') or {}
+    login = p.get('login') or context['full_name'].split('/')[0]
+    out = [f"# Hi 👋, I'm {p.get('name') or login}", '']
+    headline = answers.get('headline') or p.get('bio')
+    if headline:
+        out += [headline, '']
+    if answers.get('current_focus'):
+        out += [f"- 🔭 Currently working on: {answers['current_focus']}", '']
+    if 'featured_projects' in sections and context.get('top_repos'):
+        out += ['## Featured projects', '']
+        out += [f"- [{r['name']}]({r['url']})" + (f" – {r['description']}" if r.get('description') else '')
+                for r in context['top_repos'][:5]] + ['']
+    if 'github_stats' in sections:
+        out += ['## GitHub stats', '',
+                f'![GitHub stats](https://github-readme-stats.vercel.app/api?username={login}&show_icons=true&hide_border=true)', '']
+    if original_readme:
+        out += ['<!-- Your previous profile README is kept below. Add Groq or NVIDIA keys for a full rewrite. -->',
+                '', original_readme.strip(), '']
+    return {'readme_markdown': '\n'.join(out),
+            'change_summary': ['Built a simple profile README from your GitHub profile (offline mode).',
+                               'Add GROQ_API_KEY_1 or NVIDIA_API_KEY to .env for a full AI rewrite.']}

@@ -79,3 +79,89 @@ SECTIONS = [
 DEFAULT_SECTIONS = ['badges', 'toc', 'features', 'tech_stack', 'installation', 'usage',
                     'structure', 'contributing', 'license']
 SECTION_LABELS = dict(SECTIONS)
+
+
+# ---- Profile READMEs (github.com/<user>) ---------------------------------------------
+for _t in TEMPLATES.values():
+    _t['kind'] = 'project'
+
+PROFILE_TEMPLATES = {
+    'profile_classic': {
+        'name': 'Classic Intro',
+        'icon': '👋',
+        'tagline': '"Hi, I\'m …" header, about-me bullets, skill icons, stats, socials.',
+        'guidance': (
+            'The classic profile layout: a "Hi 👋, I\'m <name>" heading with a one-line headline, a short '
+            'bulleted About me with one emoji per bullet (what I do, currently working on, learning, '
+            'looking for, how to reach me), a skill-icons row, the GitHub stats cards, and social badges. '
+            'Friendly first-person voice. Fits on about one screen.'),
+    },
+    'profile_dashboard': {
+        'name': 'Developer Dashboard',
+        'icon': '📊',
+        'tagline': 'Typing header, skill grid, stats + streak + top languages, project table.',
+        'guidance': (
+            'A centered, visual dashboard: a typing-SVG header with 3–4 short lines about me, a brief intro, '
+            'skill icons grouped by category (Languages, Frameworks & libraries, Data/ML, Tools), a stats '
+            'section with the stats card and top-languages card side by side plus the streak card, a '
+            'Featured projects table (project, what it does, stack), and social badges. Use <div align="center"> '
+            'blocks and <picture> tags so cards follow the viewer\'s light/dark theme.'),
+    },
+    'profile_resume': {
+        'name': 'Professional / Resume',
+        'icon': '💼',
+        'tagline': 'Recruiter-focused: headline, focus, skills table, projects, contact.',
+        'guidance': (
+            'Recruiter-focused and restrained: name and headline, a 2–3 sentence summary, "Currently" (role, '
+            'study, what I am open to), Experience & research highlights only from the given facts, a skills '
+            'table grouped by category, Featured projects with one line of impact each and their stack, and '
+            'contact links. Few emoji, no animations, no visitor counter.'),
+    },
+    'profile_minimal': {
+        'name': 'Minimal',
+        'icon': '✏️',
+        'tagline': 'A few honest lines and links. No widgets, no badges.',
+        'guidance': (
+            'Plain Markdown, under ~20 lines: one heading with my name, two or three sentences about what I do '
+            'and what I am working on, a short list of featured projects as links, and a single line of contact '
+            'links. No images, widgets, badges or emoji headings.'),
+    },
+    'profile_creative': {
+        'name': 'Creative & Fun',
+        'icon': '🎨',
+        'tagline': 'Playful voice, typing header, fun facts, collapsible sections.',
+        'guidance': (
+            'Playful and personal: a typing-SVG header, a warm intro, "Things I\'m into" with emoji, '
+            'collapsible <details> sections for fun facts or learning journey, skill icons, a stats card, and '
+            'a friendly sign-off with socials. Personality without inventing facts.'),
+    },
+}
+for _t in PROFILE_TEMPLATES.values():
+    _t['kind'] = 'profile'
+TEMPLATES.update(PROFILE_TEMPLATES)
+DEFAULT_PROFILE_TEMPLATE = 'profile_classic'
+
+PROFILE_SECTIONS = [
+    ('about', 'About me'),
+    ('current_focus', 'Currently working on / learning'),
+    ('skills', 'Skills & tech stack'),
+    ('featured_projects', 'Featured projects'),
+    ('experience', 'Experience & research'),
+    ('github_stats', 'GitHub stats cards'),
+    ('socials', 'Socials & contact'),
+    ('open_to', 'Open to (internships, collaboration…)'),
+    ('fun_fact', 'Fun facts'),
+    ('visitor_counter', 'Profile visitor counter'),
+]
+DEFAULT_PROFILE_SECTIONS = ['about', 'current_focus', 'skills', 'featured_projects', 'github_stats', 'socials']
+SECTION_LABELS.update(dict(PROFILE_SECTIONS))
+
+PROFILE_KINDS = ('profile', 'org_profile')
+
+
+def options_for(kind):
+    """(templates, default_template, sections, default_sections) for a repo kind."""
+    if kind in PROFILE_KINDS:
+        return PROFILE_TEMPLATES, DEFAULT_PROFILE_TEMPLATE, PROFILE_SECTIONS, DEFAULT_PROFILE_SECTIONS
+    project = {k: v for k, v in TEMPLATES.items() if v['kind'] == 'project'}
+    return project, DEFAULT_TEMPLATE, SECTIONS, DEFAULT_SECTIONS

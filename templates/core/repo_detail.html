@@ -24,7 +24,7 @@
         <nav class="UnderlineNav" data-tabs="orig">
           <button class="UnderlineNav-item active" data-tab="orig-output">{% icon 'book' %} README</button>
           <button class="UnderlineNav-item" data-tab="orig-code">{% icon 'code' %} Code</button>
-          <button class="UnderlineNav-item" data-tab="orig-files">{% icon 'file' %} Files analyzed <span class="Counter">{{ repo.context.key_files|length }}</span></button>
+          <button class="UnderlineNav-item" data-tab="orig-files">{% icon 'file' %} {% if is_profile %}Repositories read <span class="Counter">{{ repo.context.top_repos|length }}</span>{% else %}Files analyzed <span class="Counter">{{ repo.context.key_files|length }}</span>{% endif %}</button>
         </nav>
         {% if repo.readme_path %}<span class="muted small">{{ repo.readme_path }}</span>{% endif %}
       </div>
@@ -42,9 +42,19 @@
       <div class="tab-pane" id="orig-files">
         <p class="muted small" style="padding:8px 16px;margin:0">These files are sent to the AI along with the file tree
           ({{ repo.context.tree|length }} of {{ repo.context.tree_total }} paths). Large ones are trimmed to fit Groq's token limit.</p>
+        {% if is_profile %}
+          {% for r in repo.context.top_repos %}
+            <details class="file-peek"><summary>{% icon 'repo' %} <code>{{ r.name }}</code>
+              {% if r.language %}<span class="Label">{{ r.language }}</span>{% endif %}</summary>
+              <pre class="code-view">{{ r.description|default:"(no description)" }}
+
+{{ r.readme_excerpt|default:"(no README)" }}</pre></details>
+          {% empty %}<div class="blankslate">No public repositories found.</div>{% endfor %}
+        {% else %}
         {% for path, text in repo.context.key_files.items %}
           <details class="file-peek"><summary>{% icon 'file' %} <code>{{ path }}</code></summary><pre class="code-view">{{ text }}</pre></details>
         {% empty %}<div class="blankslate">No key files detected.</div>{% endfor %}
+        {% endif %}
       </div>
     </div>
   </div>
@@ -72,8 +82,14 @@
 
     <div class="sidebar-section">
       <div class="Box">
-        <div class="Box-header"><h3 class="Box-title">{% icon 'sparkle' %} Write a new README</h3></div>
+        <div class="Box-header"><h3 class="Box-title">{% icon 'sparkle' %} Write a new {% if is_profile %}profile {% endif %}README</h3></div>
         <div class="Box-body">
+          {% if is_profile %}
+          <div class="note">{% icon 'sparkle' %} <b>Profile README detected.</b> GitHub shows this on
+            <a href="https://github.com/{{ repo.owner }}" target="_blank" rel="noopener">github.com/{{ repo.owner }}</a>,
+            so RepoDoc writes about {% if kind == 'org_profile' %}the organization{% else %}you{% endif %}, using your
+            GitHub profile and your {{ repo.context.top_repos|length }} most notable repositories.</div>
+          {% endif %}
           {% if offline %}
           <div class="note warn">Offline mode: no AI keys found, so the README is built from repository metadata only.
             Add <code>GROQ_API_KEY_1</code> or <code>NVIDIA_API_KEY</code> to <code>.env</code> for code-aware writing.</div>
