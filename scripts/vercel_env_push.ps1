@@ -30,8 +30,20 @@ Get-Content -Encoding UTF8 '.env' | ForEach-Object {
 function Push-Var($name, $value, $sensitive) {
     $flag = '--no-sensitive'
     if ($sensitive) { $flag = '--sensitive' }
-    npx --yes vercel env add $name --environment production --force --yes $flag --value $value 2>&1 | Out-Null
-    if ($LASTEXITCODE -ne 0) { throw "Could not set $name (is the project linked? run: npx vercel link)" }
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = 'Continue'
+        $output = npx --yes vercel env add $name --environment production --force --yes $flag --value $value 2>&1 | Out-String
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
+        $details = $output.Trim()
+        if ($details) { throw "Could not set $name. Vercel reported:`n$details" }
+        throw "Could not set $name (is the project linked? run: npx vercel link)"
+    }
     Write-Host "  set $name" -ForegroundColor Green
 }
 
