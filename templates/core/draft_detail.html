@@ -129,7 +129,7 @@
           {% for s in suggestions %}<button type="button" class="chip suggestion" {% if offline %}disabled{% endif %}>{{ s }}</button>{% endfor %}
         </div>
         <button class="btn btn-primary btn-block" {% if offline %}disabled{% endif %}>Apply to v{{ current.number }} → new version</button>
-        {% if offline %}<p class="muted small" style="margin-bottom:0">Change requests need AI. Add <code>GROQ_API_KEY_1</code> / <code>GROQ_API_KEY_2</code> to <code>.env</code>.</p>{% endif %}
+        {% if offline %}<p class="muted small" style="margin-bottom:0">Change requests need AI. Add <code>GROQ_API_KEY_1</code> or <code>NVIDIA_API_KEY</code> to <code>.env</code>.</p>{% endif %}
       </form>
     </div>
 

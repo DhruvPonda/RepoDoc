@@ -146,3 +146,17 @@ def pygments_css():
     for key, (_, style) in PREVIEW_THEMES.items():
         css.append(HtmlFormatter(style=style).get_style_defs(f'.md-theme-{key} .highlight'))
     return '\n'.join(css)
+
+
+def fix_branch_links(md_text, repo_full_name, branch):
+    """AI models like to assume a `main` (or `master`) branch. Point links into the repo
+    at its real default branch so images and file links don't break."""
+    if not md_text or not repo_full_name or not branch:
+        return md_text
+    name = re.escape(repo_full_name)
+    wrong = '(?:main|master)' if branch not in ('main', 'master') else ('master' if branch == 'main' else 'main')
+    md_text = re.sub(rf'(github\.com/{name}/(?:blob|tree|raw|commits|edit)/){wrong}(?=[/)\s"\']|$)',
+                     rf'\g<1>{branch}', md_text, flags=re.I)
+    md_text = re.sub(rf'(raw\.githubusercontent\.com/{name}/)(?:refs/heads/)?{wrong}/',
+                     rf'\g<1>{branch}/', md_text, flags=re.I)
+    return md_text

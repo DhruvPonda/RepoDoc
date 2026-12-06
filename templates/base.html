@@ -8,8 +8,8 @@
     document.documentElement.dataset.theme = localStorage.getItem('rd-ui-theme')
       || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
   </script>
-  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=4">
-  <link rel="stylesheet" href="{% static 'css/markdown.css' %}?v=4">
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=6">
+  <link rel="stylesheet" href="{% static 'css/markdown.css' %}?v=6">
   <style>{{ pygments_css|safe }}</style>
 </head>
 <body>
@@ -22,16 +22,33 @@
     </form>
     <div class="header-right">
       {% if ai_enabled %}
-        <span class="Label key-status" title="Model: {{ ai_model }}{% for k in ai_keys %}&#10;{{ k.label }}: {{ k.requests }} requests{% if k.cooling_for %}, cooling down {{ k.cooling_for }}s{% endif %}{% if k.remaining_tokens is not None %}, {{ k.remaining_tokens }} tokens left this minute{% endif %}{% endfor %}">
+        <span class="Label key-status" title="{% for k in ai_keys %}{{ k.label }} ({{ k.model }}): {{ k.requests }} requests{% if k.cooling_for %}, rate limited for {{ k.cooling_for }}s{% endif %}{% if k.remaining_tokens is not None %}, {{ k.remaining_tokens }} tokens left this minute{% endif %}{% if k.last_error %}, last error: {{ k.last_error }}{% endif %}&#10;{% endfor %}">
           {% for k in ai_keys %}<span class="key-dot {% if k.cooling_for %}cooling{% endif %}"></span>{% endfor %}
-          Groq · {{ ai_keys|length }} key{{ ai_keys|length|pluralize }}
+          {% regroup ai_keys by provider as provs %}{% for p in provs %}{% if p.grouper == 'groq' %}Groq{% else %}NVIDIA{% endif %}{% if not forloop.last %} + {% endif %}{% endfor %}
         </span>
       {% else %}
-        <span class="Label Label--attention" title="Add GROQ_API_KEY_1 / GROQ_API_KEY_2 to .env for AI writing">Offline mode</span>
+        <span class="Label Label--attention" title="Add GROQ_API_KEY_1 and/or NVIDIA_API_KEY to .env for AI writing">Offline mode</span>
       {% endif %}
       <button class="btn btn-sm btn-invisible" id="ui-theme-toggle" title="Switch light / dark theme">
         <span class="when-dark">{% icon 'sun' %}</span><span class="when-light">{% icon 'moon' %}</span>
       </button>
+      {% if user.is_authenticated %}
+        <details class="user-menu">
+          <summary class="avatar-sm" title="{{ user.username }}" aria-label="Open user menu">{{ user.username|first|upper }}</summary>
+          <div class="dropdown">
+            <div class="dropdown-header">Signed in as <b>{{ user.username }}</b></div>
+            <a class="dropdown-item" href="{% url 'home' %}">{% icon 'history' %} Your drafts</a>
+            <a class="dropdown-item" href="{% url 'account' %}">{% icon 'key' %} Account &amp; password</a>
+            {% if user.is_staff %}<a class="dropdown-item" href="/admin/">{% icon 'note' %} Admin</a>{% endif %}
+            <form method="post" action="{% url 'logout' %}">{% csrf_token %}
+              <button class="dropdown-item">{% icon 'arrow-right' %} Sign out</button>
+            </form>
+          </div>
+        </details>
+      {% elif request.resolver_match.url_name != 'login' and request.resolver_match.url_name != 'signup' %}
+        <a class="btn btn-sm" href="{% url 'login' %}">Sign in</a>
+        <a class="btn btn-sm btn-primary" href="{% url 'signup' %}">Sign up</a>
+      {% endif %}
     </div>
   </header>
 
@@ -45,21 +62,21 @@
 
   <footer class="footer">
     <span>RepoDoc · README writer</span>
-    <span>{% if ai_enabled %}AI: Groq · {{ ai_model }}{% else %}AI: offline mode{% endif %}</span>
+    <span>{% if ai_enabled %}AI: {{ ai_models|join:' + ' }}{% else %}AI: offline mode{% endif %}</span>
   </footer>
 
   <div id="loading" class="loading" hidden>
     <div class="loading-card">
       <div class="spinner"></div>
       <p id="loading-text"><b>Working…</b></p>
-      <p class="muted small">This can take up to a minute while the AI reads the code.</p>
+      <p class="muted small">This usually takes 10 seconds to 2 minutes, depending on which AI model takes the request and how long the README is.</p>
     </div>
   </div>
 
   <style>
     [data-theme="dark"] .when-light, [data-theme="light"] .when-dark { display: none; }
   </style>
-  <script src="{% static 'js/app.js' %}?v=4"></script>
+  <script src="{% static 'js/app.js' %}?v=6"></script>
   {% block scripts %}{% endblock %}
 </body>
 </html>

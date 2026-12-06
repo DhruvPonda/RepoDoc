@@ -12,6 +12,12 @@
     <button class="btn btn-primary btn-lg">Fetch</button>
   </form>
   <p class="muted small">Enter a username to browse their public repositories, or a repository to open it directly.</p>
+  {% if not user.is_authenticated %}
+  <div class="hero-cta">
+    <a class="btn btn-primary btn-lg" href="{% url 'signup' %}">Sign up for free</a>
+    <a class="btn btn-lg" href="{% url 'login' %}">Sign in</a>
+  </div>
+  {% endif %}
 </section>
 
 <div class="feature-grid">
@@ -31,7 +37,7 @@
 {% if recent_drafts or recent_repos %}
 <div class="two-col" style="margin-top:32px">
   <div class="Box">
-    <div class="Box-header"><h3 class="Box-title">{% icon 'history' %} Recent drafts</h3></div>
+    <div class="Box-header"><h3 class="Box-title">{% icon 'history' %} Your drafts</h3></div>
     {% for d in recent_drafts %}
       <a class="Box-row" href="{% url 'draft_detail' d.pk %}">
         <span>{% icon 'file' %} <b>{{ d.repo.full_name }}</b> <span class="Label">{{ d.template }}</span></span>
@@ -40,7 +46,7 @@
     {% empty %}<div class="blankslate">No drafts yet.</div>{% endfor %}
   </div>
   <div class="Box">
-    <div class="Box-header"><h3 class="Box-title">{% icon 'repo' %} Recently fetched</h3></div>
+    <div class="Box-header"><h3 class="Box-title">{% icon 'repo' %} Your repositories</h3></div>
     {% for r in recent_repos %}
       <a class="Box-row" href="{% url 'repo_detail' r.owner r.name %}">
         <span><b>{{ r.full_name }}</b></span>

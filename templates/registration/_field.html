@@ -1,0 +1,6 @@
+<div class="form-group">
+  <label class="form-label" for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% if field.errors %}{% for e in field.errors %}<p class="field-error">{{ e }}</p>{% endfor %}
+  {% elif field.help_text %}<p class="field-help">{{ field.help_text|safe }}</p>{% endif %}
+</div>

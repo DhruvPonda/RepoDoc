@@ -1,4 +1,4 @@
-"""Template-based README writer used when no Groq API keys are configured.
+"""Template-based README writer used when no AI API keys (Groq or NVIDIA) are configured.
 
 It cannot understand code the way the AI model does, but it builds a sensible README from
 repo metadata, detected files and the user's answers, in each template's style.
@@ -170,8 +170,8 @@ def generate(context, original_readme, template_key, sections, instructions, ana
     if style == 'fun':
         out.append('---\n\nIf you like this project, give it a ⭐ — it makes our day! 💛')
     if instructions.strip():
-        out.append(f'\n<!-- Requested: {instructions.strip()} (offline mode: add Groq API keys to apply this) -->')
+        out.append(f'\n<!-- Requested: {instructions.strip()} (offline mode: add a Groq or NVIDIA API key to apply this) -->')
     md = '\n'.join(out).strip() + '\n'
     return {'readme_markdown': md,
             'change_summary': [f"Built a {t['name']} README from repository metadata (offline mode).",
-                               'Add GROQ_API_KEY_1 / GROQ_API_KEY_2 to .env for code-aware writing and change requests.']}
+                               'Add GROQ_API_KEY_1 or NVIDIA_API_KEY to .env for code-aware writing and change requests.']}

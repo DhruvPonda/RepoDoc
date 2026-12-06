@@ -1,6 +1,6 @@
 # 📘 RepoDoc
 
-A Django web app that fetches GitHub repositories, shows their README, analyzes the code with AI on Groq
+A Django web app that fetches GitHub repositories, shows their README, analyzes the code with AI (Groq and NVIDIA)
 and writes a new README in the style you choose. If it needs information it can't find in the code,
 it asks you first. Every version can be compared with the original as **rendered output**, **raw
 Markdown code**, and a **line-by-line diff**.
@@ -16,32 +16,57 @@ Markdown code**, and a **line-by-line diff**.
 - **Compare**: Output (side by side), Code (side by side), Changes (diff with word highlights), against the original or any version
 - **GitHub look**: the whole app uses GitHub's design (light and dark, following your system setting)
 - **7 README preview themes**: GitHub Light/Dark, Dracula, Nord, Solarized, Paper, Terminal
-- **Two Groq keys, balanced**: requests rotate between keys; a rate-limited key cools down and the other takes over
+- **Two providers, balanced**: Groq (`gpt-oss-120b`) and NVIDIA (`nemotron-3-ultra-550b-a55b`) take turns; a rate-limited one cools down and the other takes over
 - **Download** `README.md` or copy the Markdown
+- **Accounts**: sign up with username, email and password; sign in with either. Every user sees only their own drafts
+- **PostgreSQL** storage (SQLite fallback for quick local use)
 - **Offline mode**: works without API keys using a metadata-based template writer
 
 ## Setup
 
 ```powershell
 python -m venv .venv
-.venv\Scripts\activate
+.venv\Scriptsctivate
 pip install -r requirements.txt
-copy .env.example .env      # then put your keys in .env
+copy .env.example .env      # then fill in .env
 python manage.py migrate
 python manage.py runserver
 ```
 
-Open http://127.0.0.1:8000.
+Open http://127.0.0.1:8000 and **sign up**. The first account you create takes over any drafts made
+before accounts existed. For the admin site (`/admin/`), run `python manage.py createsuperuser`.
+
+### PostgreSQL
+
+1. Install PostgreSQL from https://www.postgresql.org/download/windows/ (remember the password you set for the `postgres` user).
+2. Create a database and user (in **SQL Shell (psql)**, signed in as `postgres`):
+   ```sql
+   CREATE USER repodoc WITH PASSWORD 'choose-a-password';
+   CREATE DATABASE repodoc OWNER repodoc;
+   ```
+3. In `.env`, set `DATABASE_URL=postgres://repodoc:choose-a-password@localhost:5432/repodoc`
+4. Create the tables, then copy your existing SQLite data over (once):
+   ```powershell
+   python manage.py migrate
+   python manage.py import_sqlite
+   ```
+
+Without `DATABASE_URL`, RepoDoc uses `db.sqlite3`.
 
 ### Keys (`.env`)
 
 | Variable | Needed? | What for |
 |---|---|---|
-| `GROQ_API_KEY_1`, `GROQ_API_KEY_2` | Recommended | AI analysis, questions, README writing, change requests. Get keys at https://console.groq.com/keys. Or use `GROQ_API_KEYS=k1,k2,...` |
+| `GROQ_API_KEY_1` | Recommended | Groq key from https://console.groq.com/keys. A `GROQ_API_KEY_2` only helps if it's from a different Groq account |
+| `NVIDIA_API_KEY` | Recommended | NVIDIA key from https://build.nvidia.com, for `nvidia/nemotron-3-ultra-550b-a55b` |
+| `DJANGO_SECRET_KEY` | Yes | Signs sessions and cookies; keep it private |
+| `DATABASE_URL` | Recommended | PostgreSQL connection (see above). Empty = SQLite |
 | `GITHUB_TOKEN` | Optional | Raises GitHub's limit from 60 to 5000 requests/hour; reads private repos |
 | `GROQ_MODEL` | Optional | Defaults to `openai/gpt-oss-120b` (strict JSON output, 131K context) |
 | `GROQ_FALLBACK_MODELS` | Optional | Defaults to `qwen/qwen3.8-27b,openai/gpt-oss-20b`. Each Groq model has its own per-minute limit, so these take over when the main model's limit is used up |
 | `GROQ_REASONING_EFFORT` | Optional | `low`, `medium` (default) or `high` |
+| `NVIDIA_MODEL`, `NVIDIA_THINKING` | Optional | Defaults to Nemotron 3 Ultra with thinking off (faster) |
+| `NVIDIA_CONTEXT_CHARS`, `NVIDIA_MAX_TOKENS` | Optional | NVIDIA gets a bigger repo snapshot (40000 chars) and longer answers (8192 tokens) |
 | `GROQ_CONTEXT_CHARS`, `GROQ_MAX_TOKENS` | Optional | Prompt and answer size (14000 chars / 4000 tokens). Raise them on a paid Groq plan |
 
 **About Groq limits:** Groq rate limits are per *account*. Two keys from two different accounts
@@ -55,12 +80,16 @@ sends a compact snapshot of the repo and automatically trims it further if a req
 core/
 ├── services/
 │   ├── github.py     # GitHub REST: repos, README, file tree, key files
-│   ├── ai.py         # Groq: key pool, analyze -> questions -> generate / refine (JSON schema output)
+│   ├── ai.py         # AI pool (Groq + NVIDIA): analyze -> questions -> generate / refine
 │   ├── offline.py    # fallback writer when no API key is set
 │   ├── templates.py  # README style templates and sections
 │   └── render.py     # Markdown -> sanitized HTML, side-by-side diff, preview themes
-├── models.py         # Repository, ReadmeDraft, ReadmeVersion
-└── views.py
+├── models.py         # Repository, ReadmeDraft (owned by a user), ReadmeVersion
+├── views.py          # pages + signup / account
+├── forms.py          # signup and login forms
+├── auth_backends.py  # sign in with username or email
+├── tests.py          # account and access tests: python manage.py test core
+└── management/commands/import_sqlite.py   # copy SQLite data into PostgreSQL
 templates/            # Django HTML templates
 static/               # CSS (app + markdown themes) and JS
 ```
@@ -70,9 +99,15 @@ static/               # CSS (app + markdown themes) and JS
 3. `ai.generate` writes the README using the template, sections, your requirements and answers.
 4. `ai.refine` applies a change request to a version and returns a summary of what changed.
 
-Every AI call goes through `KeyPool`: keys are used round-robin; a key that gets HTTP 429 cools
-down for Groq's `retry-after` time and the request moves to the next key. If all keys are busy
-the request moves straight to the next fallback model (separate limit). Only if every model is limited does it
-wait for the first to free up (`GROQ_MAX_WAIT`, default 60 s). Each version records which model wrote it.
+Every AI call goes through a pool of targets, one per (provider, key, model):
+
+1. The main targets (Groq `gpt-oss-120b`, NVIDIA Nemotron) take turns, so load is balanced.
+2. A target that gets HTTP 429 cools down for the provider's `retry-after` and the request moves on.
+3. Groq's fallback models (`qwen3.8-27b`, `gpt-oss-20b`) come last; each has its own Groq limit.
+4. Only if everything is limited does it wait for the first target to free up (`AI_MAX_WAIT`).
+
+Groq answers use strict JSON-schema output. NVIDIA's hosted API has no structured output, so
+the README is requested between `<readme>` tags and the analysis as JSON, then validated.
+Each saved version records which model wrote it.
 
 README HTML from GitHub is sanitized with `nh3` before display.

@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Your account{% endblock %}
+{% block content %}
+<div class="profile-layout">
+  <aside>
+    <div class="avatar-letter">{{ user.username|first|upper }}</div>
+    <h1 class="profile-name">{{ user.username }}</h1>
+    <p class="profile-login">{{ user.email }}</p>
+    <ul class="sidebar-list">
+      <li>{% icon 'history' %} Joined {{ user.date_joined|date:"M j, Y" }}</li>
+      <li>{% icon 'file' %} <b style="color:var(--fg)">{{ draft_count }}</b> draft{{ draft_count|pluralize }} · <b style="color:var(--fg)">{{ version_count }}</b> version{{ version_count|pluralize }}</li>
+      <li>{% icon 'repo' %} <b style="color:var(--fg)">{{ repo_count }}</b> repositor{{ repo_count|pluralize:"y,ies" }}</li>
+    </ul>
+  </aside>
+
+  <section>
+    <nav class="UnderlineNav" style="margin-bottom:24px">
+      <span class="UnderlineNav-item active">{% icon 'key' %} Password</span>
+    </nav>
+    <div class="Box" style="max-width:480px">
+      <div class="Box-header"><h3 class="Box-title">Change password</h3></div>
+      <form method="post" class="Box-body">
+        {% csrf_token %}
+        {% include 'registration/_field.html' with field=form.old_password %}
+        {% include 'registration/_field.html' with field=form.new_password1 %}
+        {% include 'registration/_field.html' with field=form.new_password2 %}
+        <button class="btn btn-primary">Update password</button>
+      </form>
+    </div>
+  </section>
+</div>
+{% endblock %}

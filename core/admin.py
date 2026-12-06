@@ -18,6 +18,7 @@ class VersionInline(admin.TabularInline):
 
 @admin.register(ReadmeDraft)
 class ReadmeDraftAdmin(admin.ModelAdmin):
-    list_display = ('repo', 'template', 'status', 'offline', 'created_at')
+    list_display = ('repo', 'owner', 'template', 'status', 'offline', 'created_at')
     list_filter = ('template', 'status', 'offline')
+    search_fields = ('repo__full_name', 'owner__username', 'owner__email')
     inlines = [VersionInline]

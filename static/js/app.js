@@ -58,8 +58,8 @@ document.querySelectorAll('[data-layout-toggle] button').forEach(b => b.addEvent
 
 // ---- Copy markdown ------------------------------------------------------------------
 document.getElementById('copy-md')?.addEventListener('click', async e => {
+  const label = e.currentTarget.querySelector('span');  // read before await: currentTarget is cleared after
   await navigator.clipboard.writeText(document.getElementById('current-md').textContent);
-  const label = e.currentTarget.querySelector('span');
   label.textContent = 'Copied!'; setTimeout(() => label.textContent = 'Copy Markdown', 1500);
 });
 

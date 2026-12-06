@@ -13,6 +13,7 @@ https://docs.djangoproject.com/en/5.2/ref/settings/
 import os
 from pathlib import Path
 
+import dj_database_url
 from dotenv import load_dotenv
 
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
@@ -24,12 +25,12 @@ load_dotenv(BASE_DIR / '.env')
 # See https://docs.djangoproject.com/en/5.2/howto/deployment/checklist/
 
 # SECURITY WARNING: keep the secret key used in production secret!
-SECRET_KEY = 'django-insecure-b9f8m9k@hp5^yse-(oaylx&lm829pk0h)%fn3sp+%zod4c_+*g'
+SECRET_KEY = os.environ.get('DJANGO_SECRET_KEY') or 'django-insecure-b9f8m9k@hp5^yse-(oaylx&lm829pk0h)%fn3sp+%zod4c_+*g'
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = True
+DEBUG = os.environ.get('DJANGO_DEBUG', 'true').lower() in ('1', 'true', 'yes', 'on')
 
-ALLOWED_HOSTS = []
+ALLOWED_HOSTS = [h.strip() for h in os.environ.get('DJANGO_ALLOWED_HOSTS', 'localhost,127.0.0.1').split(',') if h.strip()]
 
 
 # Application definition
@@ -78,12 +79,19 @@ WSGI_APPLICATION = 'repodoc.wsgi.application'
 # Database
 # https://docs.djangoproject.com/en/5.2/ref/settings/#databases
 
+# PostgreSQL when DATABASE_URL is set in .env, e.g.
+#   DATABASE_URL=postgres://repodoc:password@localhost:5432/repodoc
+# Otherwise the local SQLite file is used.
+SQLITE_PATH = BASE_DIR / 'db.sqlite3'
 DATABASES = {
-    'default': {
-        'ENGINE': 'django.db.backends.sqlite3',
-        'NAME': BASE_DIR / 'db.sqlite3',
-    }
+    'default': dj_database_url.config(
+        env='DATABASE_URL', default=f'sqlite:///{SQLITE_PATH.as_posix()}', conn_max_age=600, conn_health_checks=True,
+    ),
 }
+# When PostgreSQL is in use, the old SQLite file stays reachable so its data can be
+# copied over once with: python manage.py import_sqlite
+if os.environ.get('DATABASE_URL') and SQLITE_PATH.exists():
+    DATABASES['sqlite'] = {'ENGINE': 'django.db.backends.sqlite3', 'NAME': SQLITE_PATH}
 
 
 # Password validation
@@ -156,4 +164,26 @@ GROQ_REASONING_EFFORT = os.environ.get('GROQ_REASONING_EFFORT', 'medium')  # low
 # Raise these on a paid plan for richer context and longer READMEs.
 GROQ_CONTEXT_CHARS = int(os.environ.get('GROQ_CONTEXT_CHARS', '14000'))
 GROQ_MAX_TOKENS = int(os.environ.get('GROQ_MAX_TOKENS', '4000'))
-GROQ_MAX_WAIT = float(os.environ.get('GROQ_MAX_WAIT', '60'))  # seconds to wait when every key and model is rate limited
+
+# --- NVIDIA (build.nvidia.com) ----------------------------------------------
+# Hosted Nemotron. Takes turns with Groq's main model, so load is balanced
+# between the two providers. Comma-separated NVIDIA_API_KEYS also works.
+NVIDIA_API_KEYS = list(dict.fromkeys(k.strip() for k in (
+    os.environ.get('NVIDIA_API_KEYS', '').split(',') + [os.environ.get('NVIDIA_API_KEY', '')]
+) if k.strip()))
+NVIDIA_BASE_URL = os.environ.get('NVIDIA_BASE_URL', 'https://integrate.api.nvidia.com/v1')
+NVIDIA_MODEL = os.environ.get('NVIDIA_MODEL', 'nvidia/nemotron-3-ultra-550b-a55b')
+NVIDIA_THINKING = os.environ.get('NVIDIA_THINKING', 'false').lower() in ('1', 'true', 'yes', 'on')
+NVIDIA_TEMPERATURE = float(os.environ.get('NVIDIA_TEMPERATURE', '0.6'))
+NVIDIA_CONTEXT_CHARS = int(os.environ.get('NVIDIA_CONTEXT_CHARS', '40000'))
+NVIDIA_MAX_TOKENS = int(os.environ.get('NVIDIA_MAX_TOKENS', '8192'))
+
+# Seconds to wait when every provider/model is rate limited before giving up.
+AI_MAX_WAIT = float(os.environ.get('AI_MAX_WAIT', os.environ.get('GROQ_MAX_WAIT', '60')))
+
+# --- Accounts ----------------------------------------------------------------
+AUTHENTICATION_BACKENDS = ['core.auth_backends.UsernameOrEmailBackend']
+LOGIN_URL = 'login'
+LOGIN_REDIRECT_URL = 'home'
+LOGOUT_REDIRECT_URL = 'home'
+SESSION_COOKIE_AGE = 60 * 60 * 24 * 14  # two weeks

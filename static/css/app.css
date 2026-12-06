@@ -312,3 +312,36 @@ button.chip:disabled { opacity: .5; cursor: not-allowed; }
   .compare-col + .compare-col { border-left: none; border-top: 1px solid var(--border); }
   .header-search { display: none; }
 }
+
+/* ---- accounts (GitHub sign-in look) ---- */
+input[type=email], input[type=password] { font: inherit; font-size: 14px; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; line-height: 20px; }
+.auth { max-width: 340px; margin: 24px auto 0; }
+.auth-mark { display: flex; justify-content: center; color: var(--fg); margin-bottom: 16px; }
+.auth-title { font-size: 24px; font-weight: 300; text-align: center; letter-spacing: -.5px; margin-bottom: 16px; }
+.auth-box { padding: 16px; background: var(--bg-subtle); border: 1px solid var(--border-muted); border-radius: 6px; }
+.auth-box input { width: 100%; margin-top: 4px; }
+.auth-box .form-group { margin-bottom: 16px; }
+.auth-box .btn { margin-top: 4px; }
+.auth-flash { justify-content: flex-start; margin-bottom: 16px; font-size: 13px; }
+.auth-callout { margin-top: 16px; padding: 16px; text-align: center; border: 1px solid var(--border); border-radius: 6px; }
+.field-error { color: var(--danger); font-size: 12px; margin: 4px 0 0; }
+.field-help { color: var(--fg-muted); font-size: 12px; margin: 4px 0 0; }
+.field-help ul { margin: 4px 0 0; padding-left: 18px; }
+.Box-body .form-group input { width: 100%; margin-top: 4px; }
+
+.user-menu { position: relative; }
+.user-menu summary { list-style: none; cursor: pointer; }
+.user-menu summary::-webkit-details-marker { display: none; }
+.avatar-sm, .avatar-letter { display: grid; place-items: center; border-radius: 50%; font-weight: 600; color: #fff;
+  background: linear-gradient(135deg, #2f81f7, #8957e5); }
+.avatar-sm { width: 32px; height: 32px; font-size: 14px; border: 1px solid var(--border); }
+.avatar-letter { width: 100%; max-width: 260px; aspect-ratio: 1; font-size: 96px; border: 1px solid var(--border); }
+.dropdown { position: absolute; right: 0; top: calc(100% + 8px); min-width: 220px; padding: 8px 0; z-index: 30;
+  background: var(--bg); border: 1px solid var(--border); border-radius: 12px; box-shadow: var(--overlay-shadow); }
+.dropdown-header { padding: 6px 16px 10px; font-size: 13px; border-bottom: 1px solid var(--border-muted); margin-bottom: 6px; }
+.dropdown-item { display: flex; gap: 8px; align-items: center; width: 100%; padding: 6px 16px; font: inherit; font-size: 14px;
+  color: var(--fg); background: none; border: none; text-align: left; cursor: pointer; }
+.dropdown-item:hover { background: var(--btn-hover); text-decoration: none; }
+.dropdown-item .octicon { color: var(--fg-muted); }
+.hero-cta { margin-top: 16px; display: flex; gap: 8px; justify-content: center; }

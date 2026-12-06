@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.db import models
 
 
@@ -34,6 +35,8 @@ class ReadmeDraft(models.Model):
     STATUS_READY = 'ready'
     STATUS_CHOICES = [(STATUS_QUESTIONS, 'Waiting for answers'), (STATUS_READY, 'Ready')]
 
+    owner = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name='drafts',
+                              null=True, blank=True)
     repo = models.ForeignKey(Repository, on_delete=models.CASCADE, related_name='drafts')
     template = models.CharField(max_length=40)
     sections = models.JSONField(default=list)

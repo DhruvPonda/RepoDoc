@@ -1,0 +1,25 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Sign up{% endblock %}
+{% block content %}
+<div class="auth">
+  <div class="auth-mark">{% icon 'book' 40 %}</div>
+  <h1 class="auth-title">Create your RepoDoc account</h1>
+
+  {% if form.non_field_errors %}
+    <div class="flash flash-error auth-flash">{% for e in form.non_field_errors %}{{ e }}{% endfor %}</div>
+  {% endif %}
+
+  <form method="post" class="auth-box">
+    {% csrf_token %}
+    <input type="hidden" name="next" value="{{ request.GET.next }}">
+    {% include 'registration/_field.html' with field=form.username %}
+    {% include 'registration/_field.html' with field=form.email %}
+    {% include 'registration/_field.html' with field=form.password1 %}
+    {% include 'registration/_field.html' with field=form.password2 %}
+    <button class="btn btn-primary btn-block">Create account</button>
+  </form>
+
+  <div class="auth-callout">Already have an account? <a href="{% url 'login' %}">Sign in</a>.</div>
+</div>
+{% endblock %}

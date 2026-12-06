@@ -1,14 +1,19 @@
 from datetime import timedelta
 
 from django.contrib import messages
+from django.contrib.auth import login, update_session_auth_hash
+from django.contrib.auth.decorators import login_required
+from django.contrib.auth.forms import PasswordChangeForm
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
+from django.utils.http import url_has_allowed_host_and_scheme
 from django.views.decorators.http import require_POST
 
+from .forms import SignupForm
 from .models import ReadmeDraft, ReadmeVersion, Repository
 from .services import ai, github, offline
-from .services.render import collapse_equal, render_markdown, side_by_side_diff
+from .services.render import collapse_equal, fix_branch_links, render_markdown, side_by_side_diff
 from .services.templates import DEFAULT_SECTIONS, DEFAULT_TEMPLATE, SECTIONS, TEMPLATES
 
 CACHE_FOR = timedelta(hours=1)
@@ -55,7 +60,7 @@ def _write_version(draft, template, change_request='', base_content=None):
     repo = draft.repo
     if change_request:
         if is_offline:
-            raise ai.AIError('Change requests need AI. Add GROQ_API_KEY_1 / GROQ_API_KEY_2 to your .env file and restart.')
+            raise ai.AIError('Change requests need AI. Add GROQ_API_KEY_1 or NVIDIA_API_KEY to your .env file and restart.')
         result = ai.refine(repo.context, base_content, template, change_request)
     else:
         result = engine.generate(repo.context, repo.original_readme, template, draft.sections,
@@ -63,7 +68,8 @@ def _write_version(draft, template, change_request='', base_content=None):
     result = _as_dict(result)
     number = (draft.versions.order_by('-number').values_list('number', flat=True).first() or 0) + 1
     return ReadmeVersion.objects.create(
-        draft=draft, number=number, content=result['readme_markdown'].strip() + '\n', template=template,
+        draft=draft, number=number, template=template,
+        content=fix_branch_links(result['readme_markdown'].strip(), repo.full_name, repo.default_branch) + '\n',
         change_request=change_request, change_summary=result['change_summary'], model=result['_model'],
     )
 
@@ -80,13 +86,15 @@ def home(request):
         if name:
             return redirect('repo_detail', owner=owner, name=name)
         return redirect('user_repos', username=owner)
+    mine = request.user.is_authenticated
     return render(request, 'core/home.html', {
-        'recent_repos': Repository.objects.all()[:6],
-        'recent_drafts': ReadmeDraft.objects.select_related('repo')[:6],
+        'recent_repos': Repository.objects.filter(drafts__owner=request.user).distinct()[:6] if mine else [],
+        'recent_drafts': ReadmeDraft.objects.filter(owner=request.user).select_related('repo')[:6] if mine else [],
         'templates': TEMPLATES,
     })
 
 
+@login_required
 def user_repos(request, username):
     try:
         user, repos = github.list_repos(username)
@@ -97,6 +105,7 @@ def user_repos(request, username):
     return render(request, 'core/user_repos.html', {'gh_user': user, 'repos': repos, 'languages': languages})
 
 
+@login_required
 def repo_detail(request, owner, name):
     try:
         repo = _get_repo(owner, name, refresh=request.GET.get('refresh') == '1')
@@ -115,11 +124,12 @@ def repo_detail(request, owner, name):
         'languages': [(k, round(v * 100 / total, 1)) for k, v in langs.items()],
         'templates': TEMPLATES, 'default_template': DEFAULT_TEMPLATE,
         'sections': SECTIONS, 'default_sections': DEFAULT_SECTIONS,
-        'drafts': repo.drafts.all(),
+        'drafts': repo.drafts.filter(owner=request.user),
         'offline': not ai.ai_configured(),
     })
 
 
+@login_required
 @require_POST
 def start_draft(request, owner, name):
     repo = get_object_or_404(Repository, owner=owner, name=name)
@@ -138,7 +148,7 @@ def start_draft(request, owner, name):
     questions = analysis.pop('questions', [])
     analysis.pop('_model', None)
     draft = ReadmeDraft.objects.create(
-        repo=repo, template=template, sections=sections, instructions=instructions, analysis=analysis,
+        owner=request.user, repo=repo, template=template, sections=sections, instructions=instructions, analysis=analysis,
         questions=questions, offline=is_offline,
         status=ReadmeDraft.STATUS_QUESTIONS if questions else ReadmeDraft.STATUS_READY,
     )
@@ -152,8 +162,9 @@ def start_draft(request, owner, name):
     return redirect('draft_detail', pk=draft.pk)
 
 
+@login_required
 def draft_questions(request, pk):
-    draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk)
+    draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk, owner=request.user)
     if request.method == 'POST':
         skip = 'skip' in request.POST
         draft.answers = {q['key']: ('' if skip else request.POST.get(f"q_{q['key']}", '').strip()[:2000])
@@ -172,8 +183,9 @@ def draft_questions(request, pk):
     })
 
 
+@login_required
 def draft_detail(request, pk):
-    draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk)
+    draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk, owner=request.user)
     if draft.status == ReadmeDraft.STATUS_QUESTIONS or not draft.versions.exists():
         return redirect('draft_questions', pk=pk)
     repo = draft.repo
@@ -209,9 +221,10 @@ def draft_detail(request, pk):
     })
 
 
+@login_required
 @require_POST
 def refine_draft(request, pk):
-    draft = get_object_or_404(ReadmeDraft, pk=pk)
+    draft = get_object_or_404(ReadmeDraft, pk=pk, owner=request.user)
     base = draft.versions.filter(number=request.POST.get('version')).first() or draft.latest
     change = request.POST.get('change_request', '').strip()[:4000]
     if not change:
@@ -226,9 +239,10 @@ def refine_draft(request, pk):
     return redirect(f'/draft/{pk}/?v={v.number}&base={base.number}&tab=changes')
 
 
+@login_required
 @require_POST
 def retemplate_draft(request, pk):
-    draft = get_object_or_404(ReadmeDraft, pk=pk)
+    draft = get_object_or_404(ReadmeDraft, pk=pk, owner=request.user)
     template = request.POST.get('template')
     if template not in TEMPLATES:
         messages.error(request, 'Unknown template.')
@@ -243,17 +257,62 @@ def retemplate_draft(request, pk):
     return redirect(f'/draft/{pk}/?v={v.number}&base={prev.number}&tab=output')
 
 
+@login_required
 def download_version(request, pk, number):
-    v = get_object_or_404(ReadmeVersion, draft_id=pk, number=number)
+    v = get_object_or_404(ReadmeVersion, draft_id=pk, number=number, draft__owner=request.user)
     resp = HttpResponse(v.content, content_type='text/markdown; charset=utf-8')
     resp['Content-Disposition'] = 'attachment; filename="README.md"'
     return resp
 
 
+@login_required
 @require_POST
 def delete_draft(request, pk):
-    draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk)
+    draft = get_object_or_404(ReadmeDraft.objects.select_related('repo'), pk=pk, owner=request.user)
     repo = draft.repo
     draft.delete()
     messages.success(request, 'Draft deleted.')
     return redirect('repo_detail', owner=repo.owner, name=repo.name)
+
+
+# ---- accounts ----------------------------------------------------------------------
+
+def signup(request):
+    if request.user.is_authenticated:
+        return redirect('home')
+    form = SignupForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        user = form.save()
+        # Drafts made before accounts existed belong to nobody: give them to the first account.
+        claimed = 0
+        if user._meta.model.objects.count() == 1:
+            claimed = ReadmeDraft.objects.filter(owner__isnull=True).update(owner=user)
+        login(request, user, backend='core.auth_backends.UsernameOrEmailBackend')
+        messages.success(request, f'Welcome to RepoDoc, {user.username}!'
+                                  + (f' {claimed} earlier draft{"s" if claimed != 1 else ""} moved into your account.'
+                                     if claimed else ''))
+        nxt = request.POST.get('next') or request.GET.get('next')
+        if nxt and url_has_allowed_host_and_scheme(nxt, allowed_hosts={request.get_host()},
+                                                   require_https=request.is_secure()):
+            return redirect(nxt)
+        return redirect('home')
+    return render(request, 'registration/signup.html', {'form': form})
+
+
+@login_required
+def account(request):
+    form = PasswordChangeForm(request.user, request.POST or None)
+    for f in form.fields.values():
+        f.help_text = ''
+    if request.method == 'POST' and form.is_valid():
+        user = form.save()
+        update_session_auth_hash(request, user)  # stay logged in after the change
+        messages.success(request, 'Your password was changed.')
+        return redirect('account')
+    drafts = ReadmeDraft.objects.filter(owner=request.user)
+    return render(request, 'registration/account.html', {
+        'form': form,
+        'draft_count': drafts.count(),
+        'version_count': ReadmeVersion.objects.filter(draft__owner=request.user).count(),
+        'repo_count': drafts.values('repo').distinct().count(),
+    })

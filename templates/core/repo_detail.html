@@ -75,8 +75,8 @@
         <div class="Box-header"><h3 class="Box-title">{% icon 'sparkle' %} Write a new README</h3></div>
         <div class="Box-body">
           {% if offline %}
-          <div class="note warn">Offline mode: no Groq API keys found, so the README is built from repository metadata only.
-            Add <code>GROQ_API_KEY_1</code> / <code>GROQ_API_KEY_2</code> to <code>.env</code> for code-aware writing.</div>
+          <div class="note warn">Offline mode: no AI keys found, so the README is built from repository metadata only.
+            Add <code>GROQ_API_KEY_1</code> or <code>NVIDIA_API_KEY</code> to <code>.env</code> for code-aware writing.</div>
           {% endif %}
           <form method="post" action="{% url 'start_draft' repo.owner repo.name %}" data-loading="Analyzing {{ repo.name }}…">
             {% csrf_token %}

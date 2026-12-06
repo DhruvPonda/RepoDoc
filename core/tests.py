@@ -1,3 +1,116 @@
+from django.contrib.auth import get_user_model
 from django.test import TestCase
+from django.urls import reverse
 
-# Create your tests here.
+from .models import ReadmeDraft, ReadmeVersion, Repository
+
+User = get_user_model()
+
+
+def make_draft(owner, name='demo'):
+    repo, _ = Repository.objects.get_or_create(
+        full_name=f'octo/{name}', defaults=dict(owner='octo', name=name, context={'full_name': f'octo/{name}'}))
+    draft = ReadmeDraft.objects.create(owner=owner, repo=repo, template='minimal', sections=[])
+    ReadmeVersion.objects.create(draft=draft, number=1, content='# Demo\n', template='minimal')
+    return draft
+
+
+class SignupLoginTests(TestCase):
+    def signup(self, username='alice', email='alice@example.com', password='Str0ng-pass-123', **extra):
+        return self.client.post(reverse('signup'), {'username': username, 'email': email,
+                                                    'password1': password, 'password2': password, **extra})
+
+    def test_signup_logs_in_and_first_user_claims_old_drafts(self):
+        orphan = make_draft(owner=None)
+        resp = self.signup()
+        self.assertRedirects(resp, reverse('home'))
+        user = User.objects.get(username='alice')
+        self.assertEqual(int(self.client.session['_auth_user_id']), user.pk)
+        orphan.refresh_from_db()
+        self.assertEqual(orphan.owner, user)
+
+    def test_second_user_does_not_claim_drafts(self):
+        self.signup()
+        self.client.post(reverse('logout'))
+        orphan = make_draft(owner=None, name='later')
+        self.signup(username='bob', email='bob@example.com')
+        orphan.refresh_from_db()
+        self.assertIsNone(orphan.owner)
+
+    def test_duplicate_email_and_username_rejected(self):
+        self.signup()
+        self.client.post(reverse('logout'))
+        resp = self.signup(username='ALICE', email='other@example.com')
+        self.assertContains(resp, 'already taken')
+        resp = self.signup(username='alice2', email='Alice@Example.com')
+        self.assertContains(resp, 'already exists')
+        self.assertEqual(User.objects.count(), 1)
+
+    def test_weak_password_rejected(self):
+        resp = self.signup(password='12345678')
+        self.assertEqual(resp.status_code, 200)
+        self.assertFalse(User.objects.exists())
+
+    def test_login_with_username_or_email(self):
+        User.objects.create_user('carol', 'carol@example.com', 'Str0ng-pass-123')
+        for ident in ('carol', 'CAROL', 'carol@example.com', 'Carol@Example.com'):
+            self.client.post(reverse('logout'))
+            resp = self.client.post(reverse('login'), {'username': ident, 'password': 'Str0ng-pass-123'})
+            self.assertRedirects(resp, reverse('home'), msg_prefix=ident)
+
+    def test_wrong_password_shows_error(self):
+        User.objects.create_user('carol', 'carol@example.com', 'Str0ng-pass-123')
+        resp = self.client.post(reverse('login'), {'username': 'carol', 'password': 'nope'})
+        self.assertContains(resp, 'Incorrect username/email or password')
+
+    def test_signup_next_cannot_redirect_off_site(self):
+        resp = self.signup(next='https://evil.example.com/')
+        self.assertRedirects(resp, reverse('home'))
+
+    def test_password_change_keeps_session(self):
+        User.objects.create_user('dan', 'dan@example.com', 'Str0ng-pass-123')
+        self.client.login(username='dan', password='Str0ng-pass-123')
+        resp = self.client.post(reverse('account'), {'old_password': 'Str0ng-pass-123',
+                                                     'new_password1': 'N3w-pass-456!', 'new_password2': 'N3w-pass-456!'})
+        self.assertRedirects(resp, reverse('account'))
+        self.assertEqual(self.client.get(reverse('account')).status_code, 200)  # still signed in
+
+
+class AccessTests(TestCase):
+    def setUp(self):
+        self.alice = User.objects.create_user('alice', 'alice@example.com', 'Str0ng-pass-123')
+        self.bob = User.objects.create_user('bob', 'bob@example.com', 'Str0ng-pass-123')
+        self.draft = make_draft(self.alice)
+
+    def test_anonymous_is_sent_to_login(self):
+        for url in (reverse('draft_detail', args=[self.draft.pk]), reverse('repo_detail', args=['octo', 'demo']),
+                    reverse('user_repos', args=['octo']), reverse('account')):
+            resp = self.client.get(url)
+            self.assertRedirects(resp, f"{reverse('login')}?next={url}", fetch_redirect_response=False)
+
+    def test_home_is_public(self):
+        self.assertContains(self.client.get(reverse('home')), 'Sign up for free')
+
+    def test_other_users_cannot_see_or_change_a_draft(self):
+        self.client.force_login(self.bob)
+        pk = self.draft.pk
+        self.assertEqual(self.client.get(reverse('draft_detail', args=[pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('draft_questions', args=[pk])).status_code, 404)
+        self.assertEqual(self.client.get(reverse('download_version', args=[pk, 1])).status_code, 404)
+        self.assertEqual(self.client.post(reverse('refine_draft', args=[pk]), {'change_request': 'x'}).status_code, 404)
+        self.assertEqual(self.client.post(reverse('delete_draft', args=[pk])).status_code, 404)
+        self.assertTrue(ReadmeDraft.objects.filter(pk=pk).exists())
+
+    def test_owner_sees_draft_and_home_lists_only_own_drafts(self):
+        make_draft(self.bob, name='bobs')
+        self.client.force_login(self.alice)
+        self.assertEqual(self.client.get(reverse('draft_detail', args=[self.draft.pk])).status_code, 200)
+        home = self.client.get(reverse('home'))
+        self.assertContains(home, 'octo/demo')
+        self.assertNotContains(home, 'octo/bobs')
+
+    def test_logout_requires_post(self):
+        self.client.force_login(self.alice)
+        self.client.post(reverse('logout'))
+        resp = self.client.get(reverse('draft_detail', args=[self.draft.pk]))
+        self.assertEqual(resp.status_code, 302)
