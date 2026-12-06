@@ -1,0 +1,48 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}A few questions · {{ repo.full_name }}{% endblock %}
+{% block content %}
+<div class="repohead">
+  <nav class="crumbs">{% icon 'repo' %}
+    <a href="{% url 'user_repos' repo.owner %}">{{ repo.owner }}</a><span class="sep">/</span>
+    <strong><a href="{% url 'repo_detail' repo.owner repo.name %}">{{ repo.name }}</a></strong>
+    <span class="Label">Draft #{{ draft.pk }}</span>
+  </nav>
+</div>
+
+<div class="narrow">
+  <h1>A few things the code doesn't say</h1>
+  <p class="muted">Answer what you can. Anything left blank becomes a placeholder instead of a guess.</p>
+
+  <div class="Box" style="margin:16px 0">
+    <div class="Box-header"><h3 class="Box-title">{% icon 'sparkle' %} What I understood</h3></div>
+    <div class="Box-body">
+      <p style="margin-top:0">{{ draft.analysis.project_summary|default:"(no summary)" }}</p>
+      <div class="kv">
+        <span>Type</span><b>{{ draft.analysis.project_type }}</b>
+        <span>Template</span><b>{{ template.icon }} {{ template.name }}</b>
+      </div>
+      {% if draft.analysis.tech_stack %}<div class="chips">{% for t in draft.analysis.tech_stack %}<span class="topic">{{ t }}</span>{% endfor %}</div>{% endif %}
+      {% if draft.analysis.key_features %}
+        <h4 style="margin-top:12px">Features spotted</h4><ul style="margin:0">{% for f in draft.analysis.key_features %}<li>{{ f }}</li>{% endfor %}</ul>
+      {% endif %}
+    </div>
+  </div>
+
+  <form method="post" class="Box" data-loading="Writing your README…">
+    {% csrf_token %}
+    <div class="Box-header"><h3 class="Box-title">{% icon 'question' %} Questions <span class="Counter">{{ items|length }}</span></h3></div>
+    {% for q, answer in items %}
+      <div class="question">
+        <label class="form-label" for="q_{{ q.key }}">{{ forloop.counter }}. {{ q.question }}</label>
+        <p class="muted small">{{ q.reason }}</p>
+        <textarea id="q_{{ q.key }}" name="q_{{ q.key }}" rows="2" placeholder="{{ q.placeholder }}">{{ answer }}</textarea>
+      </div>
+    {% endfor %}
+    <div class="Box-body btn-row" style="border-top:1px solid var(--border-muted)">
+      <button class="btn btn-primary">Generate README</button>
+      <button class="btn" name="skip" value="1" formnovalidate>Skip questions</button>
+    </div>
+  </form>
+</div>
+{% endblock %}

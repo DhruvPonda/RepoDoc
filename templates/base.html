@@ -1,0 +1,65 @@
+{% load static ui %}<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}RepoDoc{% endblock %} · RepoDoc</title>
+  <script>
+    document.documentElement.dataset.theme = localStorage.getItem('rd-ui-theme')
+      || (matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light');
+  </script>
+  <link rel="stylesheet" href="{% static 'css/app.css' %}?v=4">
+  <link rel="stylesheet" href="{% static 'css/markdown.css' %}?v=4">
+  <style>{{ pygments_css|safe }}</style>
+</head>
+<body>
+  <header class="header">
+    <a href="{% url 'home' %}" class="brand"><span class="brand-mark">{% icon 'book' 18 %}</span> RepoDoc</a>
+    <form method="post" action="{% url 'home' %}" class="header-search" data-loading="Fetching from GitHub…">
+      {% csrf_token %}
+      {% icon 'search' %}
+      <input name="q" placeholder="Type a username, owner/repo or GitHub URL" autocomplete="off">
+    </form>
+    <div class="header-right">
+      {% if ai_enabled %}
+        <span class="Label key-status" title="Model: {{ ai_model }}{% for k in ai_keys %}&#10;{{ k.label }}: {{ k.requests }} requests{% if k.cooling_for %}, cooling down {{ k.cooling_for }}s{% endif %}{% if k.remaining_tokens is not None %}, {{ k.remaining_tokens }} tokens left this minute{% endif %}{% endfor %}">
+          {% for k in ai_keys %}<span class="key-dot {% if k.cooling_for %}cooling{% endif %}"></span>{% endfor %}
+          Groq · {{ ai_keys|length }} key{{ ai_keys|length|pluralize }}
+        </span>
+      {% else %}
+        <span class="Label Label--attention" title="Add GROQ_API_KEY_1 / GROQ_API_KEY_2 to .env for AI writing">Offline mode</span>
+      {% endif %}
+      <button class="btn btn-sm btn-invisible" id="ui-theme-toggle" title="Switch light / dark theme">
+        <span class="when-dark">{% icon 'sun' %}</span><span class="when-light">{% icon 'moon' %}</span>
+      </button>
+    </div>
+  </header>
+
+  {% if messages %}
+  <div class="flash-wrap">
+    {% for m in messages %}<div class="flash flash-{{ m.tags }}"><span>{{ m }}</span><button onclick="this.parentElement.remove()" aria-label="Dismiss">×</button></div>{% endfor %}
+  </div>
+  {% endif %}
+
+  <main class="container {% block container_class %}{% endblock %}">{% block content %}{% endblock %}</main>
+
+  <footer class="footer">
+    <span>RepoDoc · README writer</span>
+    <span>{% if ai_enabled %}AI: Groq · {{ ai_model }}{% else %}AI: offline mode{% endif %}</span>
+  </footer>
+
+  <div id="loading" class="loading" hidden>
+    <div class="loading-card">
+      <div class="spinner"></div>
+      <p id="loading-text"><b>Working…</b></p>
+      <p class="muted small">This can take up to a minute while the AI reads the code.</p>
+    </div>
+  </div>
+
+  <style>
+    [data-theme="dark"] .when-light, [data-theme="light"] .when-dark { display: none; }
+  </style>
+  <script src="{% static 'js/app.js' %}?v=4"></script>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

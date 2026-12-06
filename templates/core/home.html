@@ -1,0 +1,53 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}Home{% endblock %}
+{% block content %}
+<section class="hero">
+  <h1>Write a great README for any repository</h1>
+  <p class="lead">RepoDoc fetches a GitHub repository, reads its code, asks you for anything it can't work out,
+    and writes a README in the style you pick. Compare every version as rendered output, as code, or as a diff.</p>
+  <form method="post" class="hero-search" data-loading="Fetching from GitHub…">
+    {% csrf_token %}
+    <input name="q" placeholder="username  ·  owner/repo  ·  https://github.com/owner/repo" required autofocus>
+    <button class="btn btn-primary btn-lg">Fetch</button>
+  </form>
+  <p class="muted small">Enter a username to browse their public repositories, or a repository to open it directly.</p>
+</section>
+
+<div class="feature-grid">
+  <div class="feature">{% icon 'repo' 24 %}<h3>Fetch</h3><p>Repositories, the current README, the file tree and key files.</p></div>
+  <div class="feature">{% icon 'sparkle' 24 %}<h3>Analyze</h3><p>The AI works out what the project is and how it runs.</p></div>
+  <div class="feature">{% icon 'question' 24 %}<h3>Ask</h3><p>Anything missing (demo URL, license, audience) is asked, not guessed.</p></div>
+  <div class="feature">{% icon 'diff' 24 %}<h3>Write &amp; compare</h3><p>Pick a template, request changes, and diff every version.</p></div>
+</div>
+
+<h2 class="section-heading">README templates</h2>
+<div class="template-grid">
+  {% for key, t in templates.items %}
+  <div class="template-card"><div class="t-icon">{{ t.icon }}</div><h4>{{ t.name }}</h4><p>{{ t.tagline }}</p></div>
+  {% endfor %}
+</div>
+
+{% if recent_drafts or recent_repos %}
+<div class="two-col" style="margin-top:32px">
+  <div class="Box">
+    <div class="Box-header"><h3 class="Box-title">{% icon 'history' %} Recent drafts</h3></div>
+    {% for d in recent_drafts %}
+      <a class="Box-row" href="{% url 'draft_detail' d.pk %}">
+        <span>{% icon 'file' %} <b>{{ d.repo.full_name }}</b> <span class="Label">{{ d.template }}</span></span>
+        <span class="muted small">{{ d.created_at|timesince }} ago</span>
+      </a>
+    {% empty %}<div class="blankslate">No drafts yet.</div>{% endfor %}
+  </div>
+  <div class="Box">
+    <div class="Box-header"><h3 class="Box-title">{% icon 'repo' %} Recently fetched</h3></div>
+    {% for r in recent_repos %}
+      <a class="Box-row" href="{% url 'repo_detail' r.owner r.name %}">
+        <span><b>{{ r.full_name }}</b></span>
+        <span class="repo-meta">{% if r.language %}<span>{% lang_dot r.language %} {{ r.language }}</span>{% endif %}<span>{% icon 'star' %} {{ r.stars }}</span></span>
+      </a>
+    {% endfor %}
+  </div>
+</div>
+{% endif %}
+{% endblock %}

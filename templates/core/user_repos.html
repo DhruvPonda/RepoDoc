@@ -1,0 +1,58 @@
+{% extends 'base.html' %}
+{% load ui %}
+{% block title %}{{ gh_user.login }}{% endblock %}
+{% block content %}
+<div class="profile-layout">
+  <aside>
+    <img src="{{ gh_user.avatar_url }}" alt="" class="avatar">
+    <h1 class="profile-name">{{ gh_user.name|default:gh_user.login }}</h1>
+    <p class="profile-login">{{ gh_user.login }}</p>
+    {% if gh_user.bio %}<p>{{ gh_user.bio }}</p>{% endif %}
+    <a class="btn btn-block" href="{{ gh_user.html_url }}" target="_blank" rel="noopener">{% icon 'link' %} View on GitHub</a>
+    <ul class="sidebar-list" style="margin-top:16px">
+      <li>{% icon 'repo' %} <b style="color:var(--fg)">{{ gh_user.public_repos }}</b> repositories</li>
+      <li>{% icon 'star' %} <b style="color:var(--fg)">{{ gh_user.followers }}</b> followers · <b style="color:var(--fg)">{{ gh_user.following }}</b> following</li>
+      {% if gh_user.location %}<li>{{ gh_user.location }}</li>{% endif %}
+    </ul>
+  </aside>
+
+  <section>
+    <nav class="UnderlineNav" style="margin-bottom:16px">
+      <span class="UnderlineNav-item active">{% icon 'repo' %} Repositories <span class="Counter">{{ repos|length }}</span></span>
+    </nav>
+    <div class="filters">
+      <input id="repo-filter" type="search" placeholder="Find a repository…">
+      <select id="lang-filter">
+        <option value="">Language: All</option>
+        {% for l in languages %}<option value="{{ l }}">{{ l }}</option>{% endfor %}
+      </select>
+      <label class="check"><input type="checkbox" id="hide-forks" checked> Hide forks</label>
+    </div>
+
+    <div id="repo-grid">
+      {% for r in repos %}
+      <div class="repo-list-item" data-name="{{ r.name|lower }} {{ r.description|default:''|lower }}"
+           data-lang="{{ r.language|default:'' }}" data-fork="{{ r.fork|yesno:'1,0' }}">
+        <div>
+          <h3><a href="{% url 'repo_detail' r.owner.login r.name %}" data-loading="Fetching {{ r.name }}…">{{ r.name }}</a>
+            <span class="Label">{% if r.private %}Private{% else %}Public{% endif %}</span>
+            {% if r.fork %}<span class="Label">Fork</span>{% endif %}{% if r.archived %}<span class="Label Label--attention">Archived</span>{% endif %}</h3>
+          {% if r.description %}<p>{{ r.description }}</p>{% endif %}
+          <div class="repo-meta">
+            {% if r.language %}<span>{% lang_dot r.language %} {{ r.language }}</span>{% endif %}
+            {% if r.stargazers_count %}<span>{% icon 'star' %} {{ r.stargazers_count }}</span>{% endif %}
+            {% if r.forks_count %}<span>{% icon 'fork' %} {{ r.forks_count }}</span>{% endif %}
+            {% if r.license.spdx_id and r.license.spdx_id != 'NOASSERTION' %}<span>{% icon 'law' %} {{ r.license.spdx_id }}</span>{% endif %}
+            <span>Updated {{ r.pushed_at|slice:":10" }}</span>
+          </div>
+        </div>
+        <div><a class="btn btn-sm" href="{% url 'repo_detail' r.owner.login r.name %}" data-loading="Fetching {{ r.name }}…">{% icon 'sparkle' %} README</a></div>
+      </div>
+      {% empty %}
+      <div class="blankslate"><h3>No public repositories</h3></div>
+      {% endfor %}
+    </div>
+    <div class="blankslate" id="no-match" hidden>No repositories match your filters.</div>
+  </section>
+</div>
+{% endblock %}
