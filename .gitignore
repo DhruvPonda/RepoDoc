@@ -1,13 +1,17 @@
+# Python
 .venv/
 __pycache__/
 *.pyc
+
+# Local data and build output
 db.sqlite3
-.env
 staticfiles/
-.vercel/
+
+# Secrets (keep the example)
+.env
 .env.*
 !.env.example
 
-.vercel
-.env*
-.claude
+# Tool folders
+.vercel/
+.claude/

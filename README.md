@@ -1,9 +1,15 @@
 # 📘 RepoDoc
 
+**Live app: [repodoc-mocha.vercel.app](https://repodoc-mocha.vercel.app/)**
+
 A Django web app that fetches GitHub repositories, shows their README, analyzes the code with AI (Groq and NVIDIA)
 and writes a new README in the style you choose. If it needs information it can't find in the code,
 it asks you first. Every version can be compared with the original as **rendered output**, **raw
 Markdown code**, and a **line-by-line diff**.
+
+![RepoDoc screenshot 1](docs/images/screenshot-1.png)
+
+![RepoDoc screenshot 2](docs/images/screenshot-2.png)
 
 ## Features
 
@@ -30,7 +36,7 @@ Markdown code**, and a **line-by-line diff**.
 
 ```powershell
 python -m venv .venv
-.venv\Scriptsctivate
+.venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env      # then fill in .env
 python manage.py migrate
@@ -65,7 +71,7 @@ RepoDoc is set up for Vercel's zero-config Django support (`vercel.json`, `build
 2. In the Vercel dashboard: **Storage → Create → Neon (Postgres)** and connect it to the project
    (this adds `DATABASE_URL`). Vercel has no disk, so a hosted database is required.
 3. Push your settings from `.env` (API keys, contact details) and a fresh secret key:
-   `powershell -ExecutionPolicy Bypass -File scriptsercel_env_push.ps1`
+   `powershell -ExecutionPolicy Bypass -File scripts\vercel_env_push.ps1`
 4. `npx vercel --prod`. Each deploy runs `build.py`: migrations, the cache table and static files.
 
 On Vercel the app turns debug off, trusts Vercel's proxy for visitor IPs, allows its `*.vercel.app`
