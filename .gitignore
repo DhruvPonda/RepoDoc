@@ -10,3 +10,4 @@ staticfiles/
 
 .vercel
 .env*
+.claude
