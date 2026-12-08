@@ -15,4 +15,4 @@ staticfiles/
 # Tool folders
 .vercel/
 .claude/
-.Claude outputs/
+Claude outputs/
