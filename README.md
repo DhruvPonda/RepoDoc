@@ -7,9 +7,9 @@ and writes a new README in the style you choose. If it needs information it can'
 it asks you first. Every version can be compared with the original as **rendered output**, **raw
 Markdown code**, and a **line-by-line diff**.
 
-![RepoDoc screenshot 1](docs/images/screenshot-1.png)
+<img width="2558" height="1202" alt="Screenshot 2026-12-08 200933" src="https://github.com/user-attachments/assets/59f77539-0f33-452b-abdc-9cd5e413dcb1" />
 
-![RepoDoc screenshot 2](docs/images/screenshot-2.png)
+<img width="2528" height="1212" alt="image" src="https://github.com/user-attachments/assets/c94a6776-fbd8-4b7a-a024-e9b0fc5cea3c" />
 
 ## Features
 
